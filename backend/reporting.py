@@ -30,6 +30,7 @@ from .models import (
     SquareConnection,
     SquareDailySalesSummary,
     SquareOrder,
+    SquareSyncJob,
     StockCountSession,
 )
 from .utils import decimal_to_float, serialize_inventory_movement
@@ -177,9 +178,10 @@ def _menu_sales(orders: list[SquareOrder], connection: SquareConnection | None, 
             mapping = mappings.get(line.square_item_variation_id)
             if mapping is None or int(mapping.flowtally_entity_id or 0) not in menu_by_id:
                 key = line.square_item_variation_id or line.name
-                row = unmapped.setdefault(key, {"variationId": key, "name": line.name, "quantity": Decimal("0"), "grossAmount": Decimal("0"), "orderCount": 0})
+                row = unmapped.setdefault(key, {"variationId": key, "name": line.name, "quantity": Decimal("0"), "grossAmount": Decimal("0"), "discountAmount": Decimal("0"), "orderCount": 0})
                 row["quantity"] += _dec(line.quantity)
                 row["grossAmount"] += _line_gross(order, line)
+                row["discountAmount"] += _dec(line.discount_amount)
                 row["orderCount"] += 1
                 continue
             menu = menu_by_id[int(mapping.flowtally_entity_id)]
@@ -211,8 +213,95 @@ def _menu_sales(orders: list[SquareOrder], connection: SquareConnection | None, 
         })
         output.append(row)
     return sorted(output, key=lambda row: row["netAmount"], reverse=True), [
-        {**row, "quantity": float(row["quantity"]), "grossAmount": _money(row["grossAmount"])} for row in unmapped.values()
+        {
+            **row,
+            "quantity": float(row["quantity"]),
+            "grossAmount": _money(row["grossAmount"]),
+            "discountAmount": _money(row["discountAmount"]),
+            # Same definition as mapped menu rows: merchandise gross minus line discounts (no tax, tips or order-level refunds).
+            "netAmount": _money(row["grossAmount"] - row["discountAmount"]),
+        }
+        for row in unmapped.values()
     ]
+
+
+MAX_COVERAGE_DAYS = 400
+
+
+def _local_day_bounds(location: RestaurantLocation, day: date) -> tuple[datetime, datetime]:
+    tz = ZoneInfo(location.timezone or "UTC")
+    start = datetime.combine(day, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+    end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+    return start, end
+
+
+def _parse_import_instant(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _sales_coverage(connection: SquareConnection | None, location: RestaurantLocation, start: date, end: date, totals: dict[str, Any]) -> dict[str, Any]:
+    """Whether the period's sales are *verified* complete, so a $0 can be told from "nothing was imported".
+
+    A business day is covered only when completed ``orders`` import jobs recorded a window spanning the whole local
+    day for every Square location mapped to this location (the Daily Close rule).  Failed/running jobs are not
+    evidence, and neither are SquareDailySalesSummary rows: nothing authoritative attests that a summary row
+    represents a successful full-day import, so they never upgrade a day to covered.
+    """
+    from .daily_close import _square_location_ids_for_location
+
+    period_days = (end - start).days + 1
+    base = {"periodDays": period_days, "coveredDays": 0, "missingDates": [], "missingDateCount": 0, "confirmedZero": False}
+
+    def unavailable(reason: str) -> dict[str, Any]:
+        return {"status": "unavailable", "reason": reason, **base}
+
+    if connection is None or connection.status != "connected":
+        return unavailable("Square is not connected, so sales cannot be verified.")
+    mapped = {str(v) for v in _square_location_ids_for_location(connection, location) if v}
+    if not mapped:
+        return unavailable("Map this location to a Square location before sales can be verified.")
+    if not connection.last_sync_at:
+        return unavailable("Square has not synced yet, so sales cannot be verified.")
+    if period_days > MAX_COVERAGE_DAYS or period_days < 1:
+        return unavailable("The period is too long to verify sales coverage.")
+
+    window_start, _ = _local_day_bounds(location, start)
+    _, window_end = _local_day_bounds(location, end)
+    windows: list[tuple[datetime, datetime, set[str]]] = []
+    for job in SquareSyncJob.query.filter_by(square_connection_id=connection.id, job_type="orders", status="completed").yield_per(200):
+        cursor = job.cursor_json or {}
+        job_start, job_end = _parse_import_instant(cursor.get("startAt")), _parse_import_instant(cursor.get("endAt"))
+        if job_start is None or job_end is None or job_end < window_start or job_start > window_end:
+            continue
+        windows.append((job_start, job_end, {str(v) for v in cursor.get("locationIds", [])}))
+
+    missing: list[date] = []
+    day = start
+    while day <= end:
+        day_start, day_end = _local_day_bounds(location, day)
+        covered_ids: set[str] = set()
+        for job_start, job_end, ids in windows:
+            if job_start <= day_start and job_end >= day_end:
+                covered_ids |= mapped & ids
+        if covered_ids != mapped:
+            missing.append(day)
+        day += timedelta(days=1)
+    covered_days = period_days - len(missing)
+    if not missing:
+        status, reason = "verified", None
+    elif covered_days:
+        status, reason = "partial", f"Sales are verified for {covered_days} of {period_days} days; the figures may be understated."
+    else:
+        status, reason = "unavailable", "No completed Square order import covers this period, so sales cannot be verified."
+    confirmed_zero = status == "verified" and totals["orders"] == 0 and not totals["gross"] and not totals["refund"]
+    return {
+        "status": status, "reason": reason, "periodDays": period_days, "coveredDays": covered_days,
+        "missingDates": [d.isoformat() for d in missing[:31]], "missingDateCount": len(missing), "confirmedZero": bool(confirmed_zero),
+    }
 
 
 def _purchasing(invoices: list[PurchaseInvoice], start: date, end: date) -> dict[str, Any]:
@@ -354,7 +443,12 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
     # costCoveragePercent only measures mapped menu sales; the net-sales variant keeps unmapped Square sales in the denominator so they never imply full coverage.
     net_item_sales = _dec(totals["net_item_sales"])
     unmapped_sales = sum((_dec(row["grossAmount"]) for row in unmapped), Decimal("0"))
+    unmapped_net = sum((_dec(row["netAmount"]) for row in unmapped), Decimal("0"))
+    net_total = _dec(totals["net_item_sales"])
+    coverage = _sales_coverage(connection, location, start_date, end_date, totals)
     exceptions = []
+    if coverage["status"] != "verified":
+        exceptions.append({"type": "sales_coverage_incomplete", "severity": "warning", "entityType": "square", "title": coverage["reason"], "href": "/app/square"})
     exceptions.extend({"type": "reorder_now", "severity": "warning", "entityType": "inventory_item", "entityId": row["inventoryItemId"], "title": f"{row['inventoryItemName']} needs reordering", "href": "/app/reorder-plan"} for row in reorder if row["stockStatus"] in {"Out of stock", "Reorder now"})
     if unmapped:
         exceptions.append({"type": "unmapped_square_sales", "severity": "warning", "entityType": "square", "title": "Square sales need mapping", "href": "/app/square"})
@@ -365,10 +459,10 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
     response = {
         "scope": {"organizationId": organization_id, "locationId": location.id, "locationName": location.name, "timezone": location.timezone},
         "period": {"view": view, "startDate": start_date.isoformat(), "endDate": end_date.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None},
-        "sales": {"currency": "CAD", "grossItemSales": _money(totals["gross"]), "netItemSales": _money(totals["net_item_sales"]), "discounts": _money(totals["discount"]), "tax": _money(totals["tax"]), "tips": _money(totals["tip"]), "refunds": _money(totals["refund"]), "totalCollected": _money(totals["net"]), "orderCount": totals["orders"], "unitsSold": float(totals["units"]) if totals["units"] is not None else None, "cancelledOrderCount": totals["cancelled"], "source": totals["source"], "byMenuItem": menu_sales, "unmappedLines": unmapped},
+        "sales": {"currency": "CAD", "grossItemSales": _money(totals["gross"]), "netItemSales": _money(totals["net_item_sales"]), "discounts": _money(totals["discount"]), "tax": _money(totals["tax"]), "tips": _money(totals["tip"]), "refunds": _money(totals["refund"]), "totalCollected": _money(totals["net"]), "orderCount": totals["orders"], "unitsSold": float(totals["units"]) if totals["units"] is not None else None, "cancelledOrderCount": totals["cancelled"], "source": totals["source"], "byMenuItem": menu_sales, "unmappedLines": unmapped, "coverage": coverage},
         "purchasing": purchasing,
         "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": [serialize_inventory_movement(movement) for movement in InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all()]},
-        "costing": {"costReadySalesAmount": _money(cost_ready_sales), "totalMappedMenuSalesAmount": _money(total_menu_sales), "estimatedFoodCostPercent": _money((sum((_dec(row["currentCostPerSale"]) * _dec(row["quantity"]) for row in menu_sales if row["costAvailable"]), Decimal("0")) / cost_ready_sales) * 100) if cost_ready_sales else None, "costCoveragePercent": _money((cost_ready_sales / total_menu_sales) * 100) if total_menu_sales else 0, "unmappedSalesAmount": _money(unmapped_sales), "costCoverageOfNetSalesPercent": _money((cost_ready_sales / net_item_sales) * 100) if net_item_sales > 0 else None},
+        "costing": {"costReadySalesAmount": _money(cost_ready_sales), "totalMappedMenuSalesAmount": _money(total_menu_sales), "estimatedFoodCostPercent": _money((sum((_dec(row["currentCostPerSale"]) * _dec(row["quantity"]) for row in menu_sales if row["costAvailable"]), Decimal("0")) / cost_ready_sales) * 100) if cost_ready_sales else None, "costCoveragePercent": _money((cost_ready_sales / total_menu_sales) * 100) if total_menu_sales else 0, "unmappedSalesAmount": _money(unmapped_sales), "unmappedNetSalesAmount": _money(unmapped_net), "unmappedNetSalesPercentOfNet": _money((unmapped_net / net_total) * 100) if net_total > 0 else None, "costCoverageOfNetSalesPercent": _money((cost_ready_sales / net_item_sales) * 100) if net_item_sales > 0 else None},
         "variance": variance,
         "usageVariance": usage,
         "changes": {"sales": _period_delta(totals["net"], prior_totals["net"]) if prior_totals else None, "orders": _period_delta(Decimal(totals["orders"]), Decimal(prior_totals["orders"])) if prior_totals else None, "purchaseSpend": _period_delta(Decimal(str(purchasing["spend"])), Decimal(str(_purchasing(invoices, prior_start, prior_end)["spend"]))) if prior_totals else None, "menuMovers": menu_sales} if view == "weekly" else None,

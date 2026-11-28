@@ -1,0 +1,177 @@
+"""Sales coverage / confirmed-zero / net-unmapped report contract (#315 Milestone D).
+
+Toronto (UTC-4 in August).  Local day 2026-08-30 = 2026-08-30T04:00Z .. 2026-08-31T04:00Z.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from uuid import uuid4
+
+from backend.extensions import db
+from backend.models import (
+    RestaurantLocation,
+    SquareConnection,
+    SquareDailySalesSummary,
+    SquareLocation,
+    SquareLocationMapping,
+    SquareOrder,
+    SquareOrderLine,
+    SquareSyncJob,
+    User,
+)
+from backend.reporting import build_report
+from backend.seed import LOCAL_OWNER_EMAIL
+from backend.tests.conftest import make_operational_organization
+
+DAY = date(2026, 8, 30)
+DAY_START = "2026-08-30T04:00:00Z"
+DAY_END = "2026-08-31T04:00:00Z"
+UTC = timezone.utc
+
+
+def _setup(square_ids=("LOC-A",), *, status="connected", synced=True):
+    owner = User.query.filter_by(email=LOCAL_OWNER_EMAIL).first()
+    org = make_operational_organization(owner, name=f"Coverage {uuid4().hex[:8]}", location_name="Queen St")
+    location = RestaurantLocation.query.filter_by(organization_id=org.id).first()
+    location.timezone = "America/Toronto"
+    connection = SquareConnection(
+        organization_id=org.id, environment="sandbox", square_merchant_id=f"sq-{uuid4().hex[:6]}", status=status, sync_status="idle",
+        last_sync_at=datetime(2026, 9, 1, tzinfo=UTC) if synced else None,
+    )
+    db.session.add(connection)
+    db.session.flush()
+    for square_id in square_ids:
+        sq = SquareLocation(square_connection_id=connection.id, square_location_id=square_id, name=square_id, status="active")
+        db.session.add(sq)
+        db.session.flush()
+        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id))
+    db.session.flush()
+    return org, location, connection
+
+
+def _job(connection, start, end, ids, status="completed"):
+    db.session.add(SquareSyncJob(
+        square_connection_id=connection.id, job_type="orders", status=status, completed_at=datetime(2026, 9, 1, tzinfo=UTC),
+        cursor_json={"startAt": start, "endAt": end, "locationIds": list(ids)},
+    ))
+    db.session.flush()
+
+
+def _order(connection, location, at, *lines, state="COMPLETED"):
+    order = SquareOrder(square_connection_id=connection.id, square_order_id=f"o-{uuid4().hex[:10]}", restaurant_location_id=location.id,
+                        order_state=state, ordered_at=at, closed_at=at)
+    for name, var, gross, discount in lines:
+        order.lines.append(SquareOrderLine(line_uid=f"l-{uuid4().hex[:8]}", name=name, square_item_variation_id=var, quantity=Decimal("1"),
+                                           gross_amount=Decimal(gross), discount_amount=Decimal(discount)))
+    # Square carries the order-level discount total alongside the per-line discounts.
+    order.discount_amount = sum((Decimal(line[3]) for line in lines), Decimal("0"))
+    db.session.add(order)
+    db.session.flush()
+    return order
+
+
+def _report(location, start=DAY, end=DAY):
+    return build_report(location=location, view="custom", start=start, end=end)
+
+
+def test_verified_empty_day_is_a_confirmed_zero(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    cov = _report(location)["sales"]["coverage"]
+    assert cov["status"] == "verified" and cov["confirmedZero"] is True
+    assert (cov["periodDays"], cov["coveredDays"], cov["missingDates"], cov["missingDateCount"]) == (1, 1, [], 0)
+
+
+def test_no_import_evidence_is_unavailable_not_zero(app):
+    _, location, _ = _setup()
+    report = _report(location)
+    cov = report["sales"]["coverage"]
+    assert cov["status"] == "unavailable" and cov["confirmedZero"] is False and cov["reason"]
+    assert report["exceptions"][0]["type"] == "sales_coverage_incomplete"
+    assert report["sales"]["totalCollected"] == 0  # figure unchanged; UI must use coverage, not the number
+
+
+def test_import_one_second_short_does_not_cover(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, "2026-08-31T03:59:59Z", ["LOC-A"])
+    assert _report(location)["sales"]["coverage"]["status"] == "unavailable"
+
+
+def test_failed_and_running_jobs_are_not_evidence(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"], status="failed")
+    _job(connection, DAY_START, DAY_END, ["LOC-A"], status="running")
+    assert _report(location)["sales"]["coverage"]["status"] == "unavailable"
+
+
+def test_partial_period_lists_missing_days(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])  # only Aug 30 of Aug 30-Sep 1
+    cov = _report(location, DAY, date(2026, 9, 1))["sales"]["coverage"]
+    assert cov["status"] == "partial" and cov["confirmedZero"] is False
+    assert (cov["periodDays"], cov["coveredDays"], cov["missingDateCount"]) == (3, 1, 2)
+    assert cov["missingDates"] == ["2026-08-31", "2026-09-01"]
+
+
+def test_multi_location_requires_every_mapped_location(app):
+    _, location, connection = _setup(("LOC-A", "LOC-B"))
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    assert _report(location)["sales"]["coverage"]["status"] == "unavailable"
+    _job(connection, DAY_START, DAY_END, ["LOC-B"])
+    assert _report(location)["sales"]["coverage"]["status"] == "verified"
+
+
+def test_daily_summary_row_is_not_coverage_evidence(app):
+    _, location, connection = _setup()
+    db.session.add(SquareDailySalesSummary(
+        square_connection_id=connection.id, restaurant_location_id=location.id, sale_date=DAY, gross_amount=Decimal("0"),
+        net_amount=Decimal("0"), order_count=0,
+    ))
+    db.session.flush()
+    cov = _report(location)["sales"]["coverage"]
+    assert cov["status"] == "unavailable" and cov["confirmedZero"] is False
+
+
+def test_nonzero_verified_day_is_not_confirmed_zero(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    _order(connection, location, datetime(2026, 8, 30, 16, 0, tzinfo=UTC), ("Latte", "V1", "10.00", "0"))
+    cov = _report(location)["sales"]["coverage"]
+    assert cov["status"] == "verified" and cov["confirmedZero"] is False
+
+
+def test_disconnected_unmapped_and_unsynced_are_unavailable(app):
+    _, location, connection = _setup(status="disconnected")
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    assert "not connected" in _report(location)["sales"]["coverage"]["reason"]
+    _, location2, connection2 = _setup(square_ids=())
+    _job(connection2, DAY_START, DAY_END, ["LOC-A"])
+    assert "Map this location" in _report(location2)["sales"]["coverage"]["reason"]
+    _, location3, connection3 = _setup(synced=False)
+    _job(connection3, DAY_START, DAY_END, ["LOC-A"])
+    assert "not synced" in _report(location3)["sales"]["coverage"]["reason"]
+
+
+def test_overlong_period_is_unavailable(app):
+    _, location, connection = _setup()
+    _job(connection, "2024-01-01T00:00:00Z", "2027-01-01T00:00:00Z", ["LOC-A"])
+    cov = _report(location, date(2025, 1, 1), date(2026, 8, 30))["sales"]["coverage"]
+    assert cov["status"] == "unavailable"
+
+
+def test_net_unmapped_sales_hand_computed(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    at = datetime(2026, 8, 30, 16, 0, tzinfo=UTC)
+    _order(connection, location, at, ("Mystery", "V9", "20.00", "5.00"), ("Mystery", "V9", "10.00", "0"))
+    _order(connection, location, at, ("Other", "V8", "30.00", "0"))
+    report = _report(location)
+    lines = {row["variationId"]: row for row in report["sales"]["unmappedLines"]}
+    assert (lines["V9"]["grossAmount"], lines["V9"]["discountAmount"], lines["V9"]["netAmount"]) == (30.0, 5.0, 25.0)
+    assert lines["V8"]["netAmount"] == 30.0
+    costing = report["costing"]
+    assert costing["unmappedSalesAmount"] == 60.0  # gross figure unchanged
+    assert costing["unmappedNetSalesAmount"] == 55.0
+    assert costing["unmappedNetSalesPercentOfNet"] == 100.0  # 55 of 55 net item sales
+    assert report["sales"]["netItemSales"] == 55.0
