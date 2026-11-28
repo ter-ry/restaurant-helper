@@ -218,7 +218,7 @@ const pilotAppRoutes = pilotAppEnabled
             children: [
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: "dashboard", element: <PilotDashboardWorkspacePage /> },
-              { path: "reports", element: <LegacyPilotRedirect view="daily" dashboard /> },
+              { path: "reports", element: <PilotReportsPage initialView="weekly" /> },
               { path: "purchases", element: <PilotPurchasesPage /> },
               { path: "inventory", element: <PilotInventoryHubPage /> },
               {

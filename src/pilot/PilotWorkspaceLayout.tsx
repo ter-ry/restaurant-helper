@@ -15,7 +15,7 @@ const navItems = [
   { to: "/app/menu-costing", label: "Menu Costing", group: "Menu & Cost", icon: UtensilsCrossed, moduleKey: "MENU_COSTING" },
   { to: "/app/pos", label: "POS", group: "Sales & Close", icon: SquareStack, posEntry: true },
   { to: "/app/daily-close", label: "Daily Close", group: "Sales & Close", icon: CircleDollarSign, moduleKey: "DAILY_CLOSE" },
-  { to: "/owner/reports", label: "Reports", group: "Reports", icon: BarChart3, ownerOnly: true },
+  { to: "/app/reports", label: "Reports", group: "Reports", icon: BarChart3, ownerOnly: true },
 ];
 
 const navigationGroups = ["Overview", "Operations", "Menu & Cost", "Sales & Close", "Reports"] as const;
