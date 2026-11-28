@@ -60,9 +60,11 @@ test.describe("workspace navigation visibility", () => {
     await page.goto("/app/dashboard");
     const nav = page.getByRole("navigation", { name: "Workspace navigation" });
     await expect(nav.getByRole("link", { name: "Purchases", exact: true })).toBeVisible();
-    for (const label of ["Menu Costing", "POS", "Daily Close"]) {
+    for (const label of ["Menu Costing", "Daily Close"]) {
       await expect(nav.getByRole("link", { name: label, exact: true })).toHaveCount(0);
     }
+    // POS is provider-neutral: a Clover-only org has no Square module, so the entry stays visible and the page resolves availability.
+    await expect(nav.getByRole("link", { name: "POS", exact: true })).toBeVisible();
   });
 
   for (const role of ["owner", "manager"] as const) {
