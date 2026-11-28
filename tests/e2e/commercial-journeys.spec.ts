@@ -2448,6 +2448,10 @@ test("owner reaches Reports from the app navigation on desktop and mobile", asyn
   await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
   await expect(page).toHaveURL(/\/app\/reports$/);
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-flowtally-theme", "light");
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-flowtally-theme", "dark");
 
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
