@@ -181,7 +181,7 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
     from .models import InventoryItem, InventoryMovement, PurchaseInvoice, StockCountSession
     from .pilot_api import _inventory_summary, _reorder_suggestion_for_item, _status_for_item
     from .reporting import _business_date_for_location, _period_delta, _purchasing, _stock_variance
-    from .utils import serialize_inventory_movement
+    from .utils import serialize_inventory_movements
 
     organization_id = location.organization_id
     today = _business_date_for_location(location)
@@ -232,7 +232,7 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
             "byMenuItem": menu_rows, "byMenuItemUnavailableReason": menu_reason, "unmappedLines": [],
         },
         "purchasing": purchasing,
-        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": [serialize_inventory_movement(m) for m in InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all()]},
+        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": serialize_inventory_movements(InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all())},
         "costing": {
             "costReadySalesAmount": None, "totalMappedMenuSalesAmount": None, "costCoveragePercent": None,
             "estimatedFoodCostPercent": usage["foodCostPercent"],

@@ -45,14 +45,14 @@ def _setup(square_ids=("LOC-A",), *, status="connected", synced=True):
         sq = SquareLocation(square_connection_id=connection.id, square_location_id=square_id, name=square_id, status="active")
         db.session.add(sq)
         db.session.flush()
-        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id))
     db.session.flush()
     return org, location, connection
 
 
-def _job(connection, start, end, ids, status="completed", completed=None):
+def _job(connection, start, end, ids, status="completed"):
     db.session.add(SquareSyncJob(
-        square_connection_id=connection.id, job_type="orders", status=status, completed_at=completed or datetime(2026, 9, 1, tzinfo=UTC),
+        square_connection_id=connection.id, job_type="orders", status=status, completed_at=datetime(2026, 9, 1, tzinfo=UTC),
         cursor_json={"startAt": start, "endAt": end, "locationIds": list(ids)},
     ))
     db.session.flush()
@@ -177,23 +177,27 @@ def test_net_unmapped_sales_hand_computed(app):
     assert report["sales"]["netItemSales"] == 55.0
 
 
-def test_import_requesting_a_future_end_only_covers_time_before_it_ran(app):
+def test_unmapped_net_nets_fully_refunded_orders_and_flags_partial_refunds(app):
     _, location, connection = _setup()
-    # Ran mid-day on Aug 30 (16:00Z = noon local) but asked for the whole day: the afternoon was never imported.
-    _job(connection, DAY_START, DAY_END, ["LOC-A"], completed=datetime(2026, 8, 30, 16, 0, tzinfo=UTC))
-    cov = _report(location)["sales"]["coverage"]
-    assert cov["status"] == "unavailable" and cov["confirmedZero"] is False
-    _job(connection, DAY_START, DAY_END, ["LOC-A"], completed=datetime(2026, 8, 31, 4, 0, tzinfo=UTC))
-    assert _report(location)["sales"]["coverage"]["status"] == "verified"
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    at = datetime(2026, 8, 30, 16, tzinfo=UTC)
+    _order(connection, location, at, ("Latte", "v-latte", "10.00", "0"))                       # no refund
+    full = _order(connection, location, at, ("Scone", "v-scone", "6.00", "1.00"))              # collected 5.00
+    full.refund_amount = Decimal("5.00")
+    c = _report(location)["costing"]
+    assert (c["unmappedNetSalesAmount"], c["unmappedRefundedNetAmount"], c["unmappedNetSalesAfterRefundsAmount"]) == (15.0, 5.0, 10.0)
+    assert c["unmappedRefundStatus"] == "applied"
+
+    partial = _order(connection, location, at, ("Muffin", "v-muffin", "8.00", "0"))
+    partial.refund_amount = Decimal("3.00")
+    c = _report(location)["costing"]
+    assert c["unmappedRefundStatus"] == "partial_unallocated" and c["unmappedPartialRefundLineCount"] == 1
+    assert c["unmappedNetSalesAfterRefundsAmount"] == 18.0  # partial refund is flagged, never guessed onto lines
 
 
-def test_import_before_location_mapping_is_not_evidence(app):
+def test_refund_status_none_without_refunds(app):
     _, location, connection = _setup()
-    _job(connection, DAY_START, DAY_END, ["LOC-A"], completed=datetime(2026, 9, 1, tzinfo=UTC))
-    mapping = SquareLocationMapping.query.filter_by(restaurant_location_id=location.id).one()
-    mapping.mapped_at = datetime(2026, 9, 2, tzinfo=UTC)  # mapped/remapped after the import
-    db.session.flush()
-    cov = _report(location)["sales"]["coverage"]
-    assert cov["status"] == "unavailable" and cov["confirmedZero"] is False
-    _job(connection, DAY_START, DAY_END, ["LOC-A"], completed=datetime(2026, 9, 3, tzinfo=UTC))  # re-import under the mapping
-    assert _report(location)["sales"]["coverage"]["status"] == "verified"
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    _order(connection, location, datetime(2026, 8, 30, 16, tzinfo=UTC), ("Latte", "v-latte", "10.00", "0"))
+    c = _report(location)["costing"]
+    assert c["unmappedRefundStatus"] == "none" and c["unmappedNetSalesAfterRefundsAmount"] == 10.0

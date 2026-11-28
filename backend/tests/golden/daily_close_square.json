@@ -1053,8 +1053,12 @@
       "costReadySalesAmount": 0.0,
       "estimatedFoodCostPercent": null,
       "totalMappedMenuSalesAmount": 0.0,
+      "unmappedNetSalesAfterRefundsAmount": 0.0,
       "unmappedNetSalesAmount": 0.0,
       "unmappedNetSalesPercentOfNet": 0.0,
+      "unmappedPartialRefundLineCount": 0,
+      "unmappedRefundStatus": "none",
+      "unmappedRefundedNetAmount": 0.0,
       "unmappedSalesAmount": 0.0
     },
     "exceptions": [
@@ -4246,8 +4250,12 @@
       "costReadySalesAmount": 0.0,
       "estimatedFoodCostPercent": null,
       "totalMappedMenuSalesAmount": 0.0,
+      "unmappedNetSalesAfterRefundsAmount": 0.0,
       "unmappedNetSalesAmount": 0.0,
       "unmappedNetSalesPercentOfNet": 0.0,
+      "unmappedPartialRefundLineCount": 0,
+      "unmappedRefundStatus": "none",
+      "unmappedRefundedNetAmount": 0.0,
       "unmappedSalesAmount": 0.0
     },
     "exceptions": [
