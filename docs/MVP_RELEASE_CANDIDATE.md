@@ -18,7 +18,8 @@ Current `origin/main` at handoff: `ee1f9b7e5210cb976d476131adfc9f4f0e5efc2c` (an
 | #416 Reports workspace components | `ec37b0921b43dcb979b10881d4361bc20340cb8e` | Merged in full; its older base was reconciled cleanly onto this candidate. |
 
 All five source heads had successful CI and trusted security checks at inspection time. The
-candidate has not been pushed to a remote integration branch.
+candidate was kept local until coordinator clearance, then pushed only to the cleared temporary
+review branch `codex/mvp-release-candidate-nov28`.
 
 ## Reconciliation decisions
 
@@ -49,5 +50,5 @@ Final local candidate: `b2db4640e480959612faf1b005a5786814493b1b`.
 - PostgreSQL/RLS/migration checks — **73 skipped** because no PostgreSQL test database is configured in this isolated environment; no live database was contacted.
 - Playwright matrix: **blocked by environment** before test execution; Chromium headless executable is not installed (`browserType.launch: Executable doesn't exist`). No application assertions ran.
 
-The candidate remains local and was not pushed. Any later source-head change requires a new
-integration review and validation record.
+The candidate is on the temporary review branch only; it has not been merged or deployed. Any
+later source-head change requires a new integration review and validation record.
