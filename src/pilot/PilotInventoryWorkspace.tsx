@@ -167,6 +167,12 @@ function formatLatestStockUnitCost(item: Pick<PilotInventoryItem, "latestPurchas
   return cost === null ? "Not yet available" : formatMoney(cost);
 }
 
+/** Empty, "-" or "." while typing parse to 0 (action stays disabled); never NaN/Infinity. */
+function parseQuantityDraft(text: string): number {
+  const value = Number(text);
+  return text.trim() !== "" && Number.isFinite(value) ? value : 0;
+}
+
 export function PilotInventoryPage() {
   const navigate = useNavigate();
   const { organization, currentLocation, locations } = usePilotSession();
@@ -191,11 +197,16 @@ export function PilotInventoryPage() {
   const [supplierSaving, setSupplierSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [supplierSearch, setSupplierSearch] = useState("");
-  const [adjustmentDelta, setAdjustmentDelta] = useState(0);
+  // Text drafts so the field can be cleared, show "-" or "1." while typing; parsed to a finite number only for validation/submit.
+  const [adjustmentDeltaText, setAdjustmentDeltaText] = useState("");
+  const adjustmentDelta = parseQuantityDraft(adjustmentDeltaText);
+  const setAdjustmentDelta = (_value: number) => setAdjustmentDeltaText("");
   const [adjustmentReason, setAdjustmentReason] = useState("Periodic review");
   const [adjustmentNote, setAdjustmentNote] = useState("");
   const [adjustmentModalOpen, setAdjustmentModalOpen] = useState(false);
-  const [wasteQuantity, setWasteQuantity] = useState(0);
+  const [wasteQuantityText, setWasteQuantityText] = useState("");
+  const wasteQuantity = parseQuantityDraft(wasteQuantityText);
+  const setWasteQuantity = (_value: number) => setWasteQuantityText("");
   const [wasteReason, setWasteReason] = useState("spoilage / expired");
   const [wasteNote, setWasteNote] = useState("");
   const [wasteOccurredAt, setWasteOccurredAt] = useState(() => locationNowDatetimeLocal("America/Toronto"));
@@ -210,13 +221,17 @@ export function PilotInventoryPage() {
 
   // Bumped after every successful list load so panels with their own server data (free-stock evidence) re-read it on Refresh.
   const [loadCount, setLoadCount] = useState(0);
-  const load = async () => {
+  // Latest-wins: an older list load that resolves after a newer one must not overwrite the newer state.
+  const loadSeqRef = useRef(0);
+  const load = async (): Promise<boolean> => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     setLoadDenied(false);
 
     try {
       const [response, supplierResponse, negativeResponse] = await Promise.all([fetchPilotInventory(), fetchPilotSuppliers(), fetchPilotNegativeStock().catch(() => null)]);
+      if (seq !== loadSeqRef.current) return true;
       setNegativeStock(negativeStockByItem(negativeResponse?.items));
       setData(response);
       setLoadCount((count) => count + 1);
@@ -242,11 +257,14 @@ export function PilotInventoryPage() {
         setSupplierDraft(blankSupplierDraft());
       }
       setHasLoaded(true);
+      return true;
     } catch (err) {
+      if (seq !== loadSeqRef.current) return true;
       setLoadDenied(err instanceof PilotApiError && err.status === 403);
       setError(err instanceof Error ? err.message : "Could not load inventory.");
+      return false;
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   };
 
@@ -473,7 +491,7 @@ export function PilotInventoryPage() {
       const delta = adjustmentDelta;
       const beforeOnHand = draft.currentOnHand;
       const afterOnHand = beforeOnHand + delta;
-      await createPilotInventoryAdjustment(draft.id, {
+      const movement = await createPilotInventoryAdjustment(draft.id, {
         reason: adjustmentReason,
         quantityDelta: delta,
         movementType: delta < 0 ? "manual decrease" : "manual increase",
@@ -482,13 +500,18 @@ export function PilotInventoryPage() {
         note: adjustmentNote,
       });
       setDraft((current) => (current ? { ...current, currentOnHand: afterOnHand } : current));
+      // The saved movement carries the authoritative on-hand; show it immediately in the list-backed header too.
+      if (typeof movement?.quantityAfter === "number" && Number.isFinite(movement.quantityAfter)) {
+        const onHand = movement.quantityAfter;
+        const itemId = draft.id;
+        setData((current) => current ? { ...current, items: current.items.map((item) => item.id === itemId ? { ...item, currentOnHand: onHand } : item) } : current);
+      }
       setMessage(`Inventory updated: ${formatInventoryQuantity(beforeOnHand)} ${draft.stockUnit} → ${formatInventoryQuantity(afterOnHand)} ${draft.stockUnit} (${delta >= 0 ? "+" : ""}${formatInventoryQuantity(delta)} ${draft.stockUnit}).`);
       setAdjustmentDelta(0);
       setAdjustmentNote("");
       setAdjustmentModalOpen(false);
-      await load();
-      await refreshItemDetailOnly(draft.id).catch(() => undefined);
       setSelectedId(draft.id);
+      void reconcileAfterMovement(draft.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record adjustment.");
     } finally {
@@ -510,10 +533,35 @@ export function PilotInventoryPage() {
     return listed ? { ...detailItem, currentOnHand: listed.currentOnHand, averageUnitCost: listed.averageUnitCost } : detailItem;
   };
 
+  const detailSeqRef = useRef(0);
   const refreshItemDetailOnly = async (itemId: number) => {
+    const seq = ++detailSeqRef.current;
     const detail = await fetchPilotInventoryItem(itemId);
-    if (selectedIdRef.current === itemId) setItemDetail(detail);
+    if (seq === detailSeqRef.current && selectedIdRef.current === itemId) setItemDetail(detail);
   };
+
+  // After a saved stock movement the list, valuation and item history are re-read together (not one after the other).
+  // The saved result is already shown from the server response; this only brings the rest of the screen up to date,
+  // says so while it runs, and offers Retry (never a second movement) if the re-read fails.
+  const [reconcile, setReconcile] = useState<{ state: "idle" | "updating" | "failed"; itemId: number | null }>({ state: "idle", itemId: null });
+  const reconcileSeqRef = useRef(0);
+  const reconcileAfterMovement = async (itemId: number) => {
+    const seq = ++reconcileSeqRef.current;
+    setReconcile({ state: "updating", itemId });
+    const [listOk, detailOk] = await Promise.all([load(), refreshItemDetailOnly(itemId).then(() => true, () => false)]);
+    if (seq !== reconcileSeqRef.current) return;
+    setReconcile({ state: listOk && detailOk ? "idle" : "failed", itemId });
+  };
+  const reconcileNotice = reconcile.state === "updating"
+    ? <p role="status" className="mt-2 text-xs text-muted">Updating stock, value and history…</p>
+    : reconcile.state === "failed"
+      ? (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>Saved, but the latest stock and history could not be refreshed. The figures shown may be out of date.</span>
+          <button type="button" className="font-semibold underline" onClick={() => void reconcileAfterMovement(reconcile.itemId ?? 0)}>Retry</button>
+        </div>
+      )
+      : null;
 
   const refreshItemAfterReversal = async (itemId: number) => {
     // Reconcile with authoritative server state: item detail (history + linkage) and the inventory list (on-hand).
@@ -577,9 +625,8 @@ export function PilotInventoryPage() {
       setWasteNote("");
       setWasteModalOpen(false);
       setMessage(`Waste recorded: ${formatInventoryQuantity(saved.quantity)} ${saved.unit}${saved.totalCost !== null ? ` (${formatMoney(saved.totalCost)})` : ""}.`);
-      await load();
-      await refreshItemDetailOnly(draft.id).catch(() => undefined);
       setSelectedId(draft.id);
+      void reconcileAfterMovement(draft.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record waste.");
     } finally {
@@ -1032,6 +1079,7 @@ export function PilotInventoryPage() {
           <ReadOnlyStat label="Stock status" value={<Badge tone={statusTone(status)}>{status}</Badge>} />
         </div>
 
+        {reconcileNotice}
         {itemDetailTab === "overview" ? (
           <div className="space-y-4">
             <Card className="p-4">
@@ -1413,6 +1461,7 @@ export function PilotInventoryPage() {
             </div>
           </div>
           {message && !anyDialogOpen ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div> : null}
+          {reconcileNotice}
           {inventoryTab === "suppliers" ? renderSupplierWorkspace() : renderItemTable()}
         </>
       ) : null}
@@ -1425,7 +1474,7 @@ export function PilotInventoryPage() {
           <div className="mt-5 space-y-4">
             <label className="block">
               <span className="text-sm font-semibold text-ink">Quantity delta ({draft.stockUnit})</span>
-              <input className="input mt-1" type="number" step="1" value={adjustmentDelta} onChange={(event) => setAdjustmentDelta(Number(event.target.value))} />
+              <input className="input mt-1" type="number" step="1" inputMode="decimal" placeholder="0" value={adjustmentDeltaText} onChange={(event) => setAdjustmentDeltaText(event.target.value)} />
             </label>
             <label className="block">
               <span className="text-sm font-semibold text-ink">Reason</span>
@@ -1449,7 +1498,7 @@ export function PilotInventoryPage() {
           {renderDialogFeedback({ withMessage: true })}
           <p className="text-sm text-muted">Waste is recorded separately from adjustments and becomes a linked inventory deduction.</p>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="block"><span className="text-sm font-semibold text-ink">Quantity ({draft.stockUnit})</span><input className="input mt-1" type="number" min="0" step="0.0001" value={wasteQuantity} onChange={(event) => setWasteQuantity(Number(event.target.value))} /></label>
+            <label className="block"><span className="text-sm font-semibold text-ink">Quantity ({draft.stockUnit})</span><input className="input mt-1" type="number" min="0" step="0.0001" inputMode="decimal" placeholder="0" value={wasteQuantityText} onChange={(event) => setWasteQuantityText(event.target.value)} /></label>
             <label className="block"><span className="text-sm font-semibold text-ink">Waste reason</span><select aria-label="Waste reason" className="input mt-1" value={wasteReason} onChange={(event) => setWasteReason(event.target.value)}><option value="spoilage / expired">Spoilage / expired</option><option value="prep waste">Prep waste</option><option value="cooking / production mistake">Cooking / production mistake</option><option value="damaged / breakage">Damaged / breakage</option><option value="staff meal">Staff meal</option><option value="complimentary / comped">Complimentary / comped</option><option value="other">Other</option></select></label>
             <label className="block"><span className="text-sm font-semibold text-ink">Date/time</span><ThemedDateTimeInput aria-label="Waste date/time" className="input mt-1" type="datetime-local" value={wasteOccurredAt} onChange={(event) => setWasteOccurredAt(event.target.value)} /></label>
             <label className="block"><span className="text-sm font-semibold text-ink">Note</span><input className="input mt-1" value={wasteNote} onChange={(event) => setWasteNote(event.target.value)} placeholder="Optional context" /></label>
