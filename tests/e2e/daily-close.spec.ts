@@ -14,6 +14,9 @@ type World = {
   calls: { method: string; path: string; body: any }[];
   delayMs: number;
   failFinalize: boolean;
+  /** Audited corrections to a completed close (server-side truth; survives reloads). */
+  corrections: { id: number; sequence: number; reason: string; key: string; before: any; after: any }[];
+  failCorrectionOnce: boolean;
 };
 
 const ORG = { id: 42, name: "Showcase Cafe", lifecycleStatus: "ACTIVE", setupStatus: "COMPLETE", subscriptionStatus: "ACTIVE", setupTemplateKey: "GENERIC_RESTAURANT", setupFeeStatus: "confirmed", isProspect: false, activeAt: "2026-01-01T00:00:00Z", setupCompletedAt: "2026-01-01T00:00:00Z" };
@@ -22,13 +25,14 @@ const MODULES = ["PURCHASES", "INVENTORY", "REORDER_PLANS", "DAILY_CLOSE"];
 const VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
+  { width: 1280, height: 900 },
 ];
 const DATE = "2026-11-15";
 
 const json = (route: Route, payload: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
 
 function newWorld(expectedCash: number | null = 250): World {
-  return { session: null, expectedCash, calls: [], delayMs: 0, failFinalize: false };
+  return { session: null, expectedCash, calls: [], delayMs: 0, failFinalize: false, corrections: [], failCorrectionOnce: false };
 }
 
 function closePayload(world: World) {
@@ -54,7 +58,12 @@ function closePayload(world: World) {
     id: s.id, organizationId: 42, locationId: 7, businessDate: DATE, status: s.status, summarySnapshot: {}, usageSnapshot: {}, exceptionsSnapshot: [],
     notes: s.notes, completedAt: s.completedAt, completedByUserId: null, createdByUserId: 1, createdAt: null, updatedAt: null, currentSnapshot: snapshot,
   };
+  const last = world.corrections[world.corrections.length - 1];
+  const effective = last && completed
+    ? { ...snapshot, corrected: true, cashReconciliation: { ...cash, countedCash: last.after.countedCash, overShort: last.after.countedCash != null && world.expectedCash != null ? Math.round((last.after.countedCash - world.expectedCash) * 100) / 100 : null } }
+    : null;
   return {
+    ...(world.corrections.length ? { corrections: world.corrections.map((c) => ({ id: c.id, sequence: c.sequence, createdAt: "2026-11-16T12:00:00Z", actorUserId: 1, reason: c.reason, before: c.before, after: c.after })), effectiveSnapshot: effective } : {}),
     session, snapshot, usage: snapshot.usage, exceptions: [], businessDate: DATE, location: { id: 7, name: "Queen St Cafe", timezone: "America/Toronto" },
     history: session ? [session] : [], square: null,
   };
@@ -110,6 +119,20 @@ async function installWorld(page: Page, world: World) {
       }
       world.session.status = "COMPLETED";
       world.session.completedAt = "2026-11-16T03:00:00Z";
+      return json(route, closePayload(world));
+    }
+    const correction = pathname.match(/^\/api\/pilot\/daily-close\/(\d+)\/corrections$/);
+    if (correction && method === "POST" && world.session) {
+      if (world.session.status !== "COMPLETED") return json(route, { error: "Only a completed daily close can be corrected." }, 409);
+      const prior = world.corrections.find((c) => c.key === body.idempotencyKey);
+      if (prior) return json(route, { ...closePayload(world), replayed: true });
+      const before = { countedCash: world.corrections.at(-1)?.after.countedCash ?? world.session.countedCash, notes: world.session.notes };
+      // Commit first, then (optionally) lose the response: the client must retry safely with the same key.
+      world.corrections.push({ id: world.corrections.length + 1, sequence: world.corrections.length + 1, reason: body.reason, key: body.idempotencyKey, before, after: { ...before, ...("countedCash" in body ? { countedCash: body.countedCash } : {}), ...("notes" in body ? { notes: body.notes } : {}) } });
+      if (world.failCorrectionOnce) {
+        world.failCorrectionOnce = false;
+        return route.abort("failed");
+      }
       return json(route, closePayload(world));
     }
     return json(route, { error: `Unmocked ${method} ${pathname}` }, 404);
@@ -185,11 +208,10 @@ for (const viewport of VIEWPORTS) {
       await page.getByLabel("Counted cash").fill("250");
       const complete = page.getByRole("button", { name: "Complete close" });
       await complete.click();
-      await expect(page.getByText("Square sales are still syncing. Try again in a minute.")).toBeVisible();
-      await expect(complete).toBeEnabled();
-      await expect(page.getByLabel("Counted cash")).toBeEnabled();
+      await page.getByRole("button", { name: "Confirm and complete" }).click();
+      await expect(page.getByRole("dialog").getByText("Square sales are still syncing. Try again in a minute.")).toBeVisible();
       expect(world.session!.status).toBe("DRAFT");
-      await complete.click();
+      await page.getByRole("button", { name: "Retry complete close" }).click();
       await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
       await expect(page.getByText("Square sales are still syncing. Try again in a minute.")).toHaveCount(0);
       await expectNoOverflow(page);
@@ -203,7 +225,10 @@ for (const viewport of VIEWPORTS) {
       await openPage(page);
       await page.getByLabel("Counted cash").fill("250");
       const complete = page.getByRole("button", { name: "Complete close" });
-      await complete.dblclick();
+      await complete.click();
+      await expect(page.getByRole("dialog")).toContainText("only counted cash and notes can change");
+      const confirm = page.getByRole("button", { name: "Confirm and complete" });
+      await confirm.dblclick();
       await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
       expect(world.calls.filter((call) => call.path.endsWith("/finalize"))).toHaveLength(1);
       await expect(page.getByLabel("Counted cash")).toBeDisabled();
@@ -211,6 +236,48 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("button", { name: "Save notes" })).toBeDisabled();
       await expect(page.getByRole("button", { name: "Complete close" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Download close CSV" })).toBeVisible();
+      await expectNoOverflow(page);
+    });
+
+    test("calendar marks completed/draft days, opens a chosen date and blocks future dates", async ({ page }) => {
+      const world = newWorld(250);
+      world.session = { id: 5, status: "COMPLETED", notes: "", countedCash: 250, completedAt: "2026-11-16T03:00:00Z" };
+      await installWorld(page, world);
+      await openPage(page);
+      const calendar = page.getByTestId("daily-close-calendar");
+      await expect(calendar.getByRole("button", { name: "Nov 15, 2026: Completed" })).toBeVisible();
+      await expect(calendar.getByRole("button", { name: "Nov 14, 2026: Not started" })).toBeVisible();
+      await expect(calendar.locator('[data-status="future"]').first()).toBeDisabled();
+      await calendar.getByRole("button", { name: "Previous month" }).click();
+      await expect(calendar.getByRole("button", { name: "Oct 31, 2026: Not started" })).toBeVisible();
+      await expectNoOverflow(page);
+    });
+
+    test("owner corrects a completed close: reason required, lost response retried once, original vs corrected persists", async ({ page }) => {
+      const world = newWorld(250);
+      world.session = { id: 5, status: "COMPLETED", notes: "Short by ten", countedCash: 240, completedAt: "2026-11-16T03:00:00Z" };
+      world.failCorrectionOnce = true;
+      await installWorld(page, world);
+      await openPage(page);
+      await page.getByRole("button", { name: "Correct counted cash or notes" }).click();
+      const form = page.getByRole("form", { name: "Correct completed close" });
+      await form.getByLabel("Counted cash").fill("250");
+      await expect(form.getByRole("button", { name: "Save correction" })).toBeDisabled();
+      await form.getByLabel(/Reason for correction/).fill("Float drawer was miscounted");
+      await form.getByRole("button", { name: "Save correction" }).click();
+      await expect(form.getByRole("alert")).toBeVisible();
+      await form.getByRole("button", { name: "Retry correction" }).click();
+      const table = page.getByTestId("original-vs-corrected");
+      await expect(table).toContainText("$240.00");
+      await expect(table).toContainText("Balanced");
+      // The first request committed server-side and the retry was a replay: exactly one audit entry.
+      expect(world.corrections).toHaveLength(1);
+      const corrections = world.calls.filter((call) => call.path.endsWith("/corrections"));
+      expect(corrections).toHaveLength(2);
+      expect(corrections[1].body.idempotencyKey).toBe(corrections[0].body.idempotencyKey);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("original-vs-corrected")).toContainText("Balanced");
+      await expect(page.getByTestId("correction-audit-trail")).toContainText("Float drawer was miscounted");
       await expectNoOverflow(page);
     });
   });
