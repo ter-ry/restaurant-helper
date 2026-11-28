@@ -222,3 +222,25 @@ def test_import_before_location_mapping_is_not_evidence(app):
     assert cov["status"] == "unavailable" and cov["confirmedZero"] is False
     _job(connection, DAY_START, DAY_END, ["LOC-A"], completed=datetime(2026, 9, 3, tzinfo=UTC))  # re-import under the mapping
     assert _report(location)["sales"]["coverage"]["status"] == "verified"
+
+
+def test_daily_close_import_window_ending_one_microsecond_before_midnight_is_coverage(app):
+    from backend.daily_close import _business_date_bounds
+
+    _, location, connection = _setup()
+    start, end = _business_date_bounds(location, DAY)  # the exact window the Daily Close sync-sales endpoint imports
+    _job(connection, start.isoformat(), end.isoformat(), ["LOC-A"], completed=datetime(2026, 8, 31, 5, 0, tzinfo=UTC))
+    cov = _report(location)["sales"]["coverage"]
+    assert cov["status"] == "verified" and cov["confirmedZero"] is True
+
+
+def test_refund_equal_to_merchandise_is_partial_when_a_service_charge_was_collected(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    order = _order(connection, location, datetime(2026, 8, 30, 16, tzinfo=UTC), ("Catering tray", "v-tray", "10.00", "0"))
+    order.net_amount = Decimal("15.00")  # $10 merchandise + $5 service charge
+    order.refund_amount = Decimal("10.00")
+    c = _report(location)["costing"]
+    assert c["unmappedRefundStatus"] == "partial_unallocated" and c["unmappedRefundedNetAmount"] == 0.0
+    order.refund_amount = Decimal("15.00")
+    assert _report(location)["costing"]["unmappedRefundStatus"] == "applied"

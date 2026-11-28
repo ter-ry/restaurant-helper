@@ -153,7 +153,10 @@ def _order_refund_state(order: SquareOrder) -> str:
     refund = _dec(order.refund_amount)
     if refund <= 0:
         return "none"
-    collected = sum((_line_gross(order, line) for line in order.lines), Decimal("0")) - _dec(order.discount_amount) + _dec(order.tax_amount) + _dec(order.tip_amount)
+    reconstructed = sum((_line_gross(order, line) for line in order.lines), Decimal("0")) - _dec(order.discount_amount) + _dec(order.tax_amount) + _dec(order.tip_amount)
+    # The provider's order total also includes charges the line items omit (service charges); never treat a refund
+    # as "full" unless it covers the larger of the two, so an under-reconstructed total cannot overstate allocation.
+    collected = max(reconstructed, _dec(order.net_amount))
     return "full" if refund >= collected - Decimal("0.005") else "partial"
 
 
@@ -323,6 +326,7 @@ def _sales_coverage(connection: SquareConnection | None, location: RestaurantLoc
     day = start
     while day <= end:
         day_start, day_end = _local_day_bounds(location, day)
+        day_end -= timedelta(microseconds=1)  # Daily Close imports end 1µs before the next local midnight (_business_date_bounds)
         covered_ids: set[str] = set()
         for job_start, job_end, ids in windows:
             if job_start <= day_start and job_end >= day_end:
