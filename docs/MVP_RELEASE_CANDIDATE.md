@@ -41,6 +41,13 @@ review branch `codex/mvp-release-candidate-nov28`.
   `src/styles.css` remain unchanged in the delta.
 - #421 is an explicit dependency blocker: do not import its failing `2c056d0` head. Its R2 findings
   require #422's `unmappedNetSalesAmount` and verified-coverage semantics in the corrected Reports UI.
+- R1/R2 independently reproduced the #408 ingredient-row key defect at the prior candidate head:
+  unsaved rows now render with the stable `row.key`, and the regression proves the surviving label
+  remains aligned with the saved `inventoryItemId` after removing an earlier focused row. #408's
+  source branch remains frozen; this superseding fix is recorded only on #424.
+- Reports Codex published #421 candidate `ff090ba0fc0d4de6635645ab2ecb51d8b932f2b6`, but it is
+  not incorporated: exact-head CI is failing and R2 still has an open prior-period coverage
+  finding plus route/error-state failures. Incorporation waits for a reviewed green head.
 - No production, staging, Render, infrastructure, or live-data changes were made.
 
 ## Candidate commits
@@ -69,6 +76,8 @@ recorded by Git after this documentation commit.
 - Full backend suite after integration: **925 passed, 215 skipped** (`python -m pytest backend/tests -q`).
 - Full frontend suite after integration: **61 files / 422 tests passed** (`npm test -- --run`).
 - Final typecheck and production build after integration: **passed**.
+- Ingredient-row regression: **17 tests passed** in `PilotMenuCostingPage.test.tsx`, including the
+  stable-key removal/save assertion.
 
 The full browser matrix was green at the initial #424 exact head in GitHub CI. A new integrated
 browser run is pending on the pushed final head; local browser execution is environment-dependent.

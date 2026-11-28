@@ -376,6 +376,58 @@ describe("PilotMenuCostingPage", () => {
     expect(mockApi.savePilotMenuCostingRecipe).not.toHaveBeenCalled();
   });
 
+  it("keeps the displayed ingredient matched to its saved id after removing an earlier unsaved row", async () => {
+    const server = await mockApi.fetchPilotMenuCosting.mock.results[0].value;
+    const savedRecipe = structuredClone(server.recipes[0]);
+    savedRecipe.ingredients = [{
+      ...savedRecipe.ingredients[0],
+      id: 12,
+      inventoryItemId: 102,
+      unit: "kg",
+      quantityRequired: 1,
+      inventoryItem: server.menuItems[0].recipe?.ingredients?.[0]?.inventoryItem ?? {
+        ...server.recipes[0].ingredients[0].inventoryItem,
+        id: 102,
+        name: "Legacy Spice",
+        active: false,
+      },
+    }];
+    mockApi.savePilotMenuCostingRecipe.mockResolvedValueOnce(savedRecipe);
+
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.click(screen.getAllByText("Cheesy Toast").at(0)!);
+    await screen.findByRole("heading", { name: "Edit recipe" });
+
+    // The fixture's second item is normally inactive, but inactive items already used by a
+    // saved recipe are intentionally supported. Make it available for this new-row scenario.
+    const inventoryResponse = await mockApi.fetchPilotInventory.mock.results.at(-1)!.value;
+    inventoryResponse.items.find((item: { id: number }) => item.id === 102).active = true;
+
+    fireEvent.click(screen.getByRole("button", { name: "Add ingredient" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add ingredient" }));
+    const newRows = screen.getAllByRole("combobox", { name: "Inventory item" });
+    fireEvent.focus(newRows[1]);
+    fireEvent.click(screen.getByRole("option", { name: /Cheese/ }));
+    fireEvent.focus(newRows[2]);
+    fireEvent.click(screen.getByRole("option", { name: /Legacy Spice/ }));
+
+    // Focus the first unsaved row so React would otherwise reuse its editing state.
+    fireEvent.focus(newRows[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove ingredient 2" }));
+
+    const remaining = screen.getAllByRole("combobox", { name: "Inventory item" });
+    expect(remaining).toHaveLength(2);
+    expect(remaining[1]).toHaveValue("Legacy Spice");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    await waitFor(() => expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledWith(1, expect.objectContaining({
+      ingredients: expect.arrayContaining([expect.objectContaining({ inventoryItemId: 102 })]),
+    })));
+    expect(screen.getAllByRole("combobox", { name: "Inventory item" })[0]).toHaveValue("Legacy Spice");
+  });
+
   it("refreshes linked menu-item costing after deleting a recipe", async () => {
     const server = await mockApi.fetchPilotMenuCosting.mock.results[0].value;
     const reconciled = structuredClone(server);
