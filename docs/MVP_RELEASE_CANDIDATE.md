@@ -62,8 +62,7 @@ review branch `codex/mvp-release-candidate-nov28`.
 
 ## Validation evidence
 
-Current candidate after #422/#423 integration: `a56811e` before this record update; final SHA is
-recorded by Git after this documentation commit.
+Current candidate after the stable ingredient-row fix: `b1e48825c57eb44da562c28bd8bd0e06727b94c7`.
 
 - Backend suite: `python -m pytest backend/tests -q` — **907 passed, 215 skipped**.
 - Frontend typecheck: `npm run typecheck` — **passed**.
@@ -78,6 +77,9 @@ recorded by Git after this documentation commit.
 - Final typecheck and production build after integration: **passed**.
 - Ingredient-row regression: **17 tests passed** in `PilotMenuCostingPage.test.tsx`, including the
   stable-key removal/save assertion.
+- #421 corrected candidate `ff090ba0fc0d4de6635645ab2ecb51d8b932f2b6`: **not incorporated** because
+  exact-head CI is failing and R2 has an open prior-period coverage finding plus route/error-state
+  failures. Await a corrected green reviewed head.
 
 The full browser matrix was green at the initial #424 exact head in GitHub CI. A new integrated
 browser run is pending on the pushed final head; local browser execution is environment-dependent.
