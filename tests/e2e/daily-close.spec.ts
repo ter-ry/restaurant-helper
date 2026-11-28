@@ -242,6 +242,8 @@ for (const viewport of VIEWPORTS) {
     test("calendar marks completed/draft days, opens a chosen date and blocks future dates", async ({ page }) => {
       const world = newWorld(250);
       world.session = { id: 5, status: "COMPLETED", notes: "", countedCash: 250, completedAt: "2026-11-16T03:00:00Z" };
+      // The calendar decides "future" from the real clock: freeze it inside the fixture month so this never ages out.
+      await page.clock.setFixedTime(new Date("2026-11-20T15:00:00Z"));
       await installWorld(page, world);
       await openPage(page);
       const calendar = page.getByTestId("daily-close-calendar");
