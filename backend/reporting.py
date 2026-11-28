@@ -29,6 +29,8 @@ from .models import (
     SquareCatalogObject,
     SquareConnection,
     SquareDailySalesSummary,
+    SquareLocation,
+    SquareLocationMapping,
     SquareOrder,
     SquareSyncJob,
     StockCountSession,
@@ -289,13 +291,33 @@ def _sales_coverage(connection: SquareConnection | None, location: RestaurantLoc
 
     window_start, _ = _local_day_bounds(location, start)
     _, window_end = _local_day_bounds(location, end)
+    # Imports only count for Square locations that were already mapped to this location when they completed:
+    # orders are assigned to a Flowtally location at import time, so an import that predates (re)mapping did not
+    # attribute its sales here.
+    mapped_at: dict[str, datetime] = {}
+    for square_id, at in (
+        db.session.query(SquareLocation.square_location_id, SquareLocationMapping.mapped_at)
+        .join(SquareLocationMapping, SquareLocationMapping.square_location_id == SquareLocation.id)
+        .filter(SquareLocation.square_connection_id == connection.id, SquareLocationMapping.restaurant_location_id == location.id)
+        .all()
+    ):
+        at = (at.replace(tzinfo=timezone.utc) if at is not None and at.tzinfo is None else at) or datetime.min.replace(tzinfo=timezone.utc)
+        mapped_at[str(square_id)] = max(at, mapped_at.get(str(square_id), at))
     windows: list[tuple[datetime, datetime, set[str]]] = []
     for job in SquareSyncJob.query.filter_by(square_connection_id=connection.id, job_type="orders", status="completed").yield_per(200):
         cursor = job.cursor_json or {}
         job_start, job_end = _parse_import_instant(cursor.get("startAt")), _parse_import_instant(cursor.get("endAt"))
-        if job_start is None or job_end is None or job_end < window_start or job_start > window_end:
+        completed = job.completed_at
+        if completed is not None and completed.tzinfo is None:
+            completed = completed.replace(tzinfo=timezone.utc)
+        if job_start is None or job_end is None or completed is None:
             continue
-        windows.append((job_start, job_end, {str(v) for v in cursor.get("locationIds", [])}))
+        # A requested window can extend past the moment the import ran; sales after that were not imported.
+        job_end = min(job_end, completed)
+        if job_end < window_start or job_start > window_end:
+            continue
+        ids = {str(v) for v in cursor.get("locationIds", []) if str(v) in mapped_at and mapped_at[str(v)] <= completed}
+        windows.append((job_start, job_end, ids))
 
     missing: list[date] = []
     day = start
