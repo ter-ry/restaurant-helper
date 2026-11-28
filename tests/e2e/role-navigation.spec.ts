@@ -60,9 +60,20 @@ test.describe("workspace navigation visibility", () => {
     await page.goto("/app/dashboard");
     const nav = page.getByRole("navigation", { name: "Workspace navigation" });
     await expect(nav.getByRole("link", { name: "Purchases", exact: true })).toBeVisible();
-    for (const label of ["Menu Costing", "POS", "Daily Close"]) {
+    for (const label of ["Menu Costing", "Daily Close"]) {
       await expect(nav.getByRole("link", { name: label, exact: true })).toHaveCount(0);
     }
+    // POS is provider-neutral: an owner without the Square module can still set up Clover (server-enforced allowlist).
+    await expect(nav.getByRole("link", { name: "POS", exact: true })).toBeVisible();
+  });
+
+  test("POS is hidden from a manager when the Square module is not enabled", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installSession(page, "manager", ["PURCHASES", "INVENTORY"]);
+    await page.goto("/app/dashboard");
+    const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+    await expect(nav.getByRole("link", { name: "Purchases", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "POS", exact: true })).toHaveCount(0);
   });
 
   for (const role of ["owner", "manager"] as const) {
