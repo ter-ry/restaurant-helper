@@ -355,7 +355,26 @@ def serialize_purchase_invoice(invoice: PurchaseInvoice) -> dict[str, Any]:
     }
 
 
-def serialize_inventory_movement(movement: InventoryMovement) -> dict[str, Any]:
+def inventory_movement_notes(movements) -> dict[int, str]:
+    """Free-text notes recorded with waste events, keyed by movement id (one query for a whole list)."""
+    from .models import InventoryWasteEvent
+
+    ids = [m.id for m in movements if m is not None and m.id is not None and m.source_type == "inventory waste"]
+    if not ids:
+        return {}
+    rows = db.session.query(InventoryWasteEvent.inventory_movement_id, InventoryWasteEvent.note).filter(InventoryWasteEvent.inventory_movement_id.in_(ids)).all()
+    return {movement_id: note or "" for movement_id, note in rows}
+
+
+def serialize_inventory_movements(movements) -> list[dict[str, Any]]:
+    movements = list(movements)
+    notes = inventory_movement_notes(movements)
+    return [serialize_inventory_movement(m, notes) for m in movements]
+
+
+def serialize_inventory_movement(movement: InventoryMovement, notes: dict[int, str] | None = None) -> dict[str, Any]:
+    if notes is None:
+        notes = inventory_movement_notes([movement])
     return {
         "id": movement.id,
         "organizationId": movement.organization_id,
@@ -370,6 +389,7 @@ def serialize_inventory_movement(movement: InventoryMovement) -> dict[str, Any]:
         "sourceRecordId": movement.source_record_id,
         "sourceLineId": movement.source_line_id,
         "reason": movement.reason,
+        "note": notes.get(movement.id, ""),
         "actorUserId": movement.actor_user_id,
         "createdAt": isoformat(movement.created_at),
         "updatedAt": isoformat(movement.updated_at),

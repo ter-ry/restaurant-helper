@@ -33,7 +33,7 @@ from .models import (
     SquareSyncJob,
     StockCountSession,
 )
-from .utils import decimal_to_float, serialize_inventory_movement
+from .utils import decimal_to_float, serialize_inventory_movements
 
 
 MONEY = Decimal("0.01")
@@ -146,6 +146,15 @@ def _sales_totals(orders: list[SquareOrder], summaries: list[SquareDailySalesSum
     }
 
 
+def _order_refund_state(order: SquareOrder) -> str:
+    """"none" | "full" | "partial": Square's order-level refunded amount versus what the order collected."""
+    refund = _dec(order.refund_amount)
+    if refund <= 0:
+        return "none"
+    collected = sum((_line_gross(order, line) for line in order.lines), Decimal("0")) - _dec(order.discount_amount) + _dec(order.tax_amount) + _dec(order.tip_amount)
+    return "full" if refund >= collected - Decimal("0.005") else "partial"
+
+
 def _menu_sales(orders: list[SquareOrder], connection: SquareConnection | None, menu_items: list[MenuItem]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if connection is None:
         return [], []
@@ -178,10 +187,18 @@ def _menu_sales(orders: list[SquareOrder], connection: SquareConnection | None, 
             mapping = mappings.get(line.square_item_variation_id)
             if mapping is None or int(mapping.flowtally_entity_id or 0) not in menu_by_id:
                 key = line.square_item_variation_id or line.name
-                row = unmapped.setdefault(key, {"variationId": key, "name": line.name, "quantity": Decimal("0"), "grossAmount": Decimal("0"), "discountAmount": Decimal("0"), "orderCount": 0})
+                row = unmapped.setdefault(key, {"variationId": key, "name": line.name, "quantity": Decimal("0"), "grossAmount": Decimal("0"), "discountAmount": Decimal("0"), "refundedNetAmount": Decimal("0"), "partialRefundLineCount": 0, "orderCount": 0})
                 row["quantity"] += _dec(line.quantity)
-                row["grossAmount"] += _line_gross(order, line)
+                line_gross = _line_gross(order, line)
+                row["grossAmount"] += line_gross
                 row["discountAmount"] += _dec(line.discount_amount)
+                # Square reports refunds per order (tax/tip split unverified): net a line only when its whole
+                # order was refunded; a partial refund cannot be allocated to lines and is flagged instead.
+                refund_state = _order_refund_state(order)
+                if refund_state == "full":
+                    row["refundedNetAmount"] += line_gross - _dec(line.discount_amount)
+                elif refund_state == "partial":
+                    row["partialRefundLineCount"] += 1
                 row["orderCount"] += 1
                 continue
             menu = menu_by_id[int(mapping.flowtally_entity_id)]
@@ -220,6 +237,7 @@ def _menu_sales(orders: list[SquareOrder], connection: SquareConnection | None, 
             "discountAmount": _money(row["discountAmount"]),
             # Same definition as mapped menu rows: merchandise gross minus line discounts (no tax, tips or order-level refunds).
             "netAmount": _money(row["grossAmount"] - row["discountAmount"]),
+            "refundedNetAmount": _money(row["refundedNetAmount"]),
         }
         for row in unmapped.values()
     ]
@@ -445,6 +463,8 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
     unmapped_sales = sum((_dec(row["grossAmount"]) for row in unmapped), Decimal("0"))
     unmapped_net = sum((_dec(row["netAmount"]) for row in unmapped), Decimal("0"))
     net_total = _dec(totals["net_item_sales"])
+    unmapped_refunded = sum((_dec(row["refundedNetAmount"]) for row in unmapped), Decimal("0"))
+    unmapped_partial_lines = sum(int(row["partialRefundLineCount"]) for row in unmapped)
     coverage = _sales_coverage(connection, location, start_date, end_date, totals)
     exceptions = []
     if coverage["status"] != "verified":
@@ -461,8 +481,8 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
         "period": {"view": view, "startDate": start_date.isoformat(), "endDate": end_date.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None},
         "sales": {"currency": "CAD", "grossItemSales": _money(totals["gross"]), "netItemSales": _money(totals["net_item_sales"]), "discounts": _money(totals["discount"]), "tax": _money(totals["tax"]), "tips": _money(totals["tip"]), "refunds": _money(totals["refund"]), "totalCollected": _money(totals["net"]), "orderCount": totals["orders"], "unitsSold": float(totals["units"]) if totals["units"] is not None else None, "cancelledOrderCount": totals["cancelled"], "source": totals["source"], "byMenuItem": menu_sales, "unmappedLines": unmapped, "coverage": coverage},
         "purchasing": purchasing,
-        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": [serialize_inventory_movement(movement) for movement in InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all()]},
-        "costing": {"costReadySalesAmount": _money(cost_ready_sales), "totalMappedMenuSalesAmount": _money(total_menu_sales), "estimatedFoodCostPercent": _money((sum((_dec(row["currentCostPerSale"]) * _dec(row["quantity"]) for row in menu_sales if row["costAvailable"]), Decimal("0")) / cost_ready_sales) * 100) if cost_ready_sales else None, "costCoveragePercent": _money((cost_ready_sales / total_menu_sales) * 100) if total_menu_sales else 0, "unmappedSalesAmount": _money(unmapped_sales), "unmappedNetSalesAmount": _money(unmapped_net), "unmappedNetSalesPercentOfNet": _money((unmapped_net / net_total) * 100) if net_total > 0 else None, "costCoverageOfNetSalesPercent": _money((cost_ready_sales / net_item_sales) * 100) if net_item_sales > 0 else None},
+        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": serialize_inventory_movements(InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all())},
+        "costing": {"costReadySalesAmount": _money(cost_ready_sales), "totalMappedMenuSalesAmount": _money(total_menu_sales), "estimatedFoodCostPercent": _money((sum((_dec(row["currentCostPerSale"]) * _dec(row["quantity"]) for row in menu_sales if row["costAvailable"]), Decimal("0")) / cost_ready_sales) * 100) if cost_ready_sales else None, "costCoveragePercent": _money((cost_ready_sales / total_menu_sales) * 100) if total_menu_sales else 0, "unmappedSalesAmount": _money(unmapped_sales), "unmappedNetSalesAmount": _money(unmapped_net), "unmappedRefundedNetAmount": _money(unmapped_refunded), "unmappedNetSalesAfterRefundsAmount": _money(unmapped_net - unmapped_refunded), "unmappedRefundStatus": "partial_unallocated" if unmapped_partial_lines else ("applied" if unmapped_refunded else "none"), "unmappedPartialRefundLineCount": unmapped_partial_lines, "unmappedNetSalesPercentOfNet": _money((unmapped_net / net_total) * 100) if net_total > 0 else None, "costCoverageOfNetSalesPercent": _money((cost_ready_sales / net_item_sales) * 100) if net_item_sales > 0 else None},
         "variance": variance,
         "usageVariance": usage,
         "changes": {"sales": _period_delta(totals["net"], prior_totals["net"]) if prior_totals else None, "orders": _period_delta(Decimal(totals["orders"]), Decimal(prior_totals["orders"])) if prior_totals else None, "purchaseSpend": _period_delta(Decimal(str(purchasing["spend"])), Decimal(str(_purchasing(invoices, prior_start, prior_end)["spend"]))) if prior_totals else None, "menuMovers": menu_sales} if view == "weekly" else None,

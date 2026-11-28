@@ -175,3 +175,29 @@ def test_net_unmapped_sales_hand_computed(app):
     assert costing["unmappedNetSalesAmount"] == 55.0
     assert costing["unmappedNetSalesPercentOfNet"] == 100.0  # 55 of 55 net item sales
     assert report["sales"]["netItemSales"] == 55.0
+
+
+def test_unmapped_net_nets_fully_refunded_orders_and_flags_partial_refunds(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    at = datetime(2026, 8, 30, 16, tzinfo=UTC)
+    _order(connection, location, at, ("Latte", "v-latte", "10.00", "0"))                       # no refund
+    full = _order(connection, location, at, ("Scone", "v-scone", "6.00", "1.00"))              # collected 5.00
+    full.refund_amount = Decimal("5.00")
+    c = _report(location)["costing"]
+    assert (c["unmappedNetSalesAmount"], c["unmappedRefundedNetAmount"], c["unmappedNetSalesAfterRefundsAmount"]) == (15.0, 5.0, 10.0)
+    assert c["unmappedRefundStatus"] == "applied"
+
+    partial = _order(connection, location, at, ("Muffin", "v-muffin", "8.00", "0"))
+    partial.refund_amount = Decimal("3.00")
+    c = _report(location)["costing"]
+    assert c["unmappedRefundStatus"] == "partial_unallocated" and c["unmappedPartialRefundLineCount"] == 1
+    assert c["unmappedNetSalesAfterRefundsAmount"] == 18.0  # partial refund is flagged, never guessed onto lines
+
+
+def test_refund_status_none_without_refunds(app):
+    _, location, connection = _setup()
+    _job(connection, DAY_START, DAY_END, ["LOC-A"])
+    _order(connection, location, datetime(2026, 8, 30, 16, tzinfo=UTC), ("Latte", "v-latte", "10.00", "0"))
+    c = _report(location)["costing"]
+    assert c["unmappedRefundStatus"] == "none" and c["unmappedNetSalesAfterRefundsAmount"] == 10.0
