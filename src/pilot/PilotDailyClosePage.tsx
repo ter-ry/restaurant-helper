@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Download, ExternalLink, Lock, RefreshCw, Save } from "lucide-react";
 import { ThemedDateTimeInput } from "../components/ThemedDateTimeInput";
 import { downloadDailyCloseCsv } from "../lib/dailyCloseExport";
@@ -233,16 +233,22 @@ export function PilotDailyClosePage() {
       : "No recorded entries";
 
   const canCorrect = completed && (membershipRole === "owner" || membershipRole === "manager");
+  // Tracks which close is on screen so a slow correction/refresh for close A can never overwrite close B.
+  const shownCloseRef = useRef<number | null>(null);
+  shownCloseRef.current = currentSession?.id ?? null;
   const submitCorrection = async (payload: CorrectionSubmit) => {
     if (!currentSession) return;
-    const response = await correctPilotDailyClose(currentSession.id, payload);
+    const targetId = currentSession.id;
+    const stillShown = () => shownCloseRef.current === targetId;
+    const response = await correctPilotDailyClose(targetId, payload);
+    if (!stillShown()) return; // saved server-side; the operator already moved on
     // The correction response is partial (no history/usage), so merge it, then re-fetch authoritative state.
-    setData((previous) => (previous ? { ...previous, ...response } : previous));
+    setData((previous) => (previous && previous.session?.id === targetId ? { ...previous, ...response } : previous));
     try {
       const fresh = await fetchPilotDailyClose(currentSession.locationId, currentSession.businessDate);
-      setData(fresh);
+      if (stillShown()) setData(fresh);
     } catch {
-      setMessage("Correction saved, but the page could not refresh. Press Refresh to see the latest figures.");
+      if (stillShown()) setMessage("Correction saved, but the page could not refresh. Press Refresh to see the latest figures.");
     }
   };
   const blockers = snapshot?.completion?.blockers ?? [];

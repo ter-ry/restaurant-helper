@@ -204,5 +204,31 @@ describe("Daily Close journey", () => {
       const [a, b] = api.correctPilotDailyClose.mock.calls;
       expect(a[1].idempotencyKey).not.toBe(b[1].idempotencyKey);
     });
+
+    it("does not let a slow correction for one close overwrite another close the operator opened", async () => {
+      const [y, m] = TODAY.split("-");
+      const other = `${y}-${m}-01` === TODAY ? `${y}-${m}-02` : `${y}-${m}-01`;
+      const closeA = completed();
+      const closeB = session(10, other, "COMPLETED", completedSnap, "Other day note");
+      api.fetchPilotDailyClose.mockResolvedValueOnce(response(closeA, [closeA, closeB]));
+      renderPage("owner");
+      fireEvent.click(await screen.findByRole("button", { name: "Correct counted cash or notes" }));
+      fireEvent.change(cashField(), { target: { value: "200" } });
+      fireEvent.change(screen.getByLabelText(/Reason for correction/), { target: { value: "Miscounted the float drawer" } });
+      let release: (value: unknown) => void = () => {};
+      api.correctPilotDailyClose.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+      await waitFor(() => expect(api.correctPilotDailyClose).toHaveBeenCalled());
+      // Operator navigates to another date while the correction is in flight.
+      api.fetchPilotDailyClose.mockResolvedValueOnce(response(closeB, [closeA, closeB], { businessDate: other }));
+      const calendar = screen.getByTestId("daily-close-calendar");
+      fireEvent.click(calendar.querySelector(`[data-date="${other}"]`) as HTMLElement);
+      await waitFor(() => expect(api.fetchPilotDailyClose).toHaveBeenCalledTimes(2));
+      await screen.findAllByText("Other day note");
+      release(corrected());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.queryByTestId("original-vs-corrected")).not.toBeInTheDocument();
+      expect(api.fetchPilotDailyClose).toHaveBeenCalledTimes(2); // no stale refresh for close A
+    });
   });
 });
