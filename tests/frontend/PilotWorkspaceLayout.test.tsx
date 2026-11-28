@@ -141,9 +141,9 @@ describe("PilotWorkspaceLayout", () => {
     expect(mockAttention.fetchPilotAttention).toHaveBeenCalledTimes(1);
   });
 
-  it("shows Reports for owners, pointing at the existing owner reports route", () => {
+  it("shows Reports for owners, pointing at the authenticated Reports workspace", () => {
     renderLayout();
-    expect(screen.getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/owner/reports");
+    expect(screen.getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/app/reports");
     expect(screen.getByText("Sales & Close")).toBeVisible();
   });
 

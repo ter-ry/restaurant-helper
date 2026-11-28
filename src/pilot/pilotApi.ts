@@ -652,6 +652,7 @@ export interface PilotReportResponse {
     source?: string;
     status?: "available" | "partial" | "unavailable";
     available?: boolean;
+    coverage?: { status: "verified" | "partial" | "unavailable"; reason?: string | null; confirmedZero?: boolean; coveredDays?: number; periodDays?: number; missingDates?: string[]; missingDateCount?: number };
     unavailableReason?: string | null;
     includesToday?: boolean;
     grossItemSales: number | null;
@@ -672,7 +673,7 @@ export interface PilotReportResponse {
   };
   purchasing: Record<string, unknown>;
   inventory: Record<string, unknown>;
-  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
+  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; unmappedSalesAmount?: number | null; unmappedNetSalesAmount?: number | null; unmappedRefundedNetAmount?: number | null; unmappedNetSalesAfterRefundsAmount?: number | null; unmappedRefundStatus?: "none" | "applied" | "partial_unallocated"; unmappedPartialRefundLineCount?: number; unmappedNetSalesPercentOfNet?: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
   variance: Record<string, unknown>;
   usageVariance: { valid: boolean; message?: string | null; rows: Array<Record<string, any>> };
   changes: { sales?: Record<string, any> | null; orders?: Record<string, any> | null; purchaseSpend?: Record<string, any> | null; menuMovers: Array<Record<string, any>> } | null;
