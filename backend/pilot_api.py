@@ -74,6 +74,7 @@ from .utils import (
     serialize_count_session,
     serialize_inventory_item,
     serialize_inventory_movement,
+    serialize_inventory_movements,
     serialize_location,
     serialize_purchase_invoice,
     serialize_purchase_invoice_line,
@@ -513,7 +514,7 @@ def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None
             "recentPriceChangeCount": len(recent_price_changes),
         },
         "recentInvoices": [serialize_purchase_invoice(invoice) for invoice in recent_invoices],
-        "recentMovements": [serialize_inventory_movement(movement) for movement in movements],
+        "recentMovements": serialize_inventory_movements(movements),
         "recentPriceChanges": recent_price_changes[:6],
         "pendingDraftInvoices": [serialize_purchase_invoice(invoice) for invoice in draft_invoices[:5]],
         "pendingDraftCountSessions": [serialize_count_session(session_record) for session_record in count_sessions if session_record.status == "Draft"][:5],
@@ -2249,7 +2250,7 @@ def inventory():
         jsonify(
             {
                 "items": [serialize_inventory_item(item) for item in items],
-                "movements": [serialize_inventory_movement(movement) for movement in movements],
+                "movements": serialize_inventory_movements(movements),
                 "countSessions": [serialize_count_session(session_record) for session_record in count_sessions],
                 "reorderPlan": {
                     "suggestions": reorder_suggestions,
