@@ -126,6 +126,7 @@ describe("PilotDailyClosePage with a Clover location", () => {
 
     fireEvent.change(await screen.findByLabelText("Counted cash"), { target: { value: "12.80" } });
     fireEvent.click(screen.getByRole("button", { name: "Complete close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and complete" }));
     await waitFor(() => expect(pilotApiMocks.finalizePilotDailyClose).toHaveBeenCalledWith(9));
     expect(pilotApiMocks.updatePilotDailyClose).toHaveBeenCalledWith(9, expect.objectContaining({ reconciliation: { countedCash: 12.8 } }));
     expect(pilotApiMocks.syncPilotDailyCloseSales).not.toHaveBeenCalled();

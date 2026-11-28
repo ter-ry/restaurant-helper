@@ -850,6 +850,8 @@ export interface PilotDailyCloseSnapshot {
   /** Absent for Clover locations. */
   square?: Record<string, unknown>;
   readyToFinalize: boolean;
+  /** Backend verdict on whether the close may be completed (e.g. blocked while sales are unverified). */
+  completion?: { eligible: boolean; blockers: Array<{ code: string; message: string }> };
 }
 
 export interface CashReconciliation {
@@ -897,7 +899,25 @@ export interface CashReconciliation {
   shifts?: Array<{ id?: string; state?: string; openedAt?: string; closedAt?: string; expectedCash?: number | null; closedCash?: number | null }>;
 }
 
+export interface PilotDailyCloseCorrection {
+  id: number;
+  sequence: number;
+  createdAt: string | null;
+  actorUserId: number | null;
+  reason: string;
+  before: { countedCash?: number | null; notes?: string };
+  after: { countedCash?: number | null; notes?: string };
+}
+
+/** Same shape as the original snapshot, recomputed from corrected staff-entered fields. */
+export type PilotDailyCloseEffectiveSnapshot = PilotDailyCloseSnapshot & { corrected: true; notes?: string };
+
 export interface PilotDailyCloseResponse {
+  /** Present (with effectiveSnapshot) only after a completed close has been corrected. */
+  corrections?: PilotDailyCloseCorrection[];
+  effectiveSnapshot?: PilotDailyCloseEffectiveSnapshot | null;
+  /** True when a correction retry was recognised by its idempotency key. */
+  replayed?: boolean;
   session: PilotDailyCloseSession | null;
   snapshot: PilotDailyCloseSnapshot;
   usage: PilotDailyCloseSnapshot["usage"];
@@ -1098,6 +1118,17 @@ export async function updatePilotDailyClose(sessionId: number, payload: { notes:
 export async function finalizePilotDailyClose(sessionId: number) {
   return requestCsrfJson<PilotDailyCloseResponse>(`/api/pilot/daily-close/${sessionId}/finalize`, {
     method: "POST",
+  });
+}
+
+export async function correctPilotDailyClose(
+  sessionId: number,
+  payload: { reason: string; countedCash?: number | null; notes?: string; idempotencyKey: string },
+) {
+  return requestCsrfJson<PilotDailyCloseResponse>(`/api/pilot/daily-close/${sessionId}/corrections`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }
 
