@@ -50,7 +50,7 @@ describe("ReportsWorkspace", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading the selected report range");
     expect(screen.queryByText("Bookkeeping export")).not.toBeInTheDocument();
     rerender(<ReportsWorkspace today="2026-11-27" snapshot={snapshot} initialRange={requested} loadedRange={loaded} rangeStatus="error" rangeError="Request failed" initialSection="exports" />);
-    expect(screen.getByRole("status")).toHaveTextContent("Request failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Request failed");
     expect(screen.queryByText("Bookkeeping export")).not.toBeInTheDocument();
   });
 
@@ -80,5 +80,12 @@ describe("ReportsWorkspace", () => {
     render(<ReportsWorkspace today="2026-11-27" snapshot={metricSnapshot} />);
     expect(screen.getByText("down 4%")).toHaveClass("text-emerald-700");
     expect(screen.getByText("up 4%")).toHaveClass("text-emerald-700");
+  });
+
+  it("keeps concurrent export states independent", () => {
+    render(<ReportsWorkspace today="2026-11-27" snapshot={snapshot} initialSection="exports" onExport={vi.fn()} exportState={{ bookkeeping: { status: "loading" }, audit: { status: "error", message: "Audit unavailable", onRetry: vi.fn() } }} />);
+    expect(screen.getByRole("button", { name: "Export Bookkeeping export" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export Audit export" })).toHaveTextContent("Retry");
+    expect(screen.getByText("Audit unavailable")).toBeInTheDocument();
   });
 });

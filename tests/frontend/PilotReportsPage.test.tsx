@@ -40,6 +40,7 @@ describe("PilotReportsPage", () => {
     expect(screen.getByText("Harbour Burger")).toBeInTheDocument();
     expect(screen.getByText("$177.30")).toBeInTheDocument();
     expect(screen.getByText("Requested range:")).toBeInTheDocument();
+    expect(screen.queryByText("5.8%")).not.toBeInTheDocument();
   });
 
   it("does not present item rankings as a time-series trend", async () => {

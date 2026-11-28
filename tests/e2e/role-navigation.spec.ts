@@ -33,7 +33,7 @@ async function installSession(page: Page, membershipRole: "owner" | "manager", m
 const ALL_MODULES = ["PURCHASES", "INVENTORY", "MENU_COSTING", "SQUARE_INTEGRATION", "DAILY_CLOSE"];
 
 test.describe("workspace navigation visibility", () => {
-  test("owner sees Reports in the desktop sidebar and it opens the Owner Reports route", async ({ page }) => {
+  test("owner sees Reports in the desktop sidebar and it opens the canonical Reports route", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await installSession(page, "owner", ALL_MODULES);
     await page.goto("/app/dashboard");
@@ -42,7 +42,7 @@ test.describe("workspace navigation visibility", () => {
       await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await nav.getByRole("link", { name: "Reports", exact: true }).click();
-    await expect(page).toHaveURL(/\/owner\/reports/);
+    await expect(page).toHaveURL(/\/app\/reports/);
   });
 
   test("manager never sees Reports on desktop", async ({ page }) => {
