@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotLegacySquareRedirect, PilotPosCloverRoute, PilotPosEntry, PilotPosLayout, PilotPosSquareRoute } from "../../src/pilot/PilotPosPage";
 import { resolvePosProvider } from "../../src/pilot/pos/posProvider";
 
-const session = vi.hoisted(() => ({ locationId: 1 as number | null }));
+const session = vi.hoisted(() => ({ locationId: 1 as number | null, modules: ["SQUARE_INTEGRATION"] as string[] }));
 const api = vi.hoisted(() => ({
   fetchPilotSquareStatus: vi.fn(),
   fetchPilotCloverStatus: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock("../../src/pilot/PilotSessionProvider", () => ({
   usePilotSession: () => ({
     user: { id: 1 },
     organization: { id: 7, name: "Org" },
+    enabledModuleKeys: session.modules,
     locations: [{ id: 1, name: "King West" }, { id: 2, name: "Queen East" }],
     currentLocation: session.locationId ? { id: session.locationId, name: session.locationId === 1 ? "King West" : "Queen East" } : null,
   }),
@@ -56,6 +57,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   session.locationId = 1;
+  session.modules = ["SQUARE_INTEGRATION"];
   Object.values(api).forEach((m) => m.mockReset());
   api.fetchPilotSquareStatus.mockResolvedValue({ connection: null });
   api.fetchPilotCloverStatus.mockResolvedValue({ enabled: false, connection: null });
@@ -214,5 +216,84 @@ describe("POS workspace routing", () => {
     renderAt("/app/pos/clover?cloverLaunch=1");
     expect(await screen.findByText("Square workspace")).toBeVisible();
     expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/square?cloverLaunch=1");
+  });
+});
+
+describe("provider-neutral POS access (Square module is not required for Clover)", () => {
+  const clover = () => {
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+    api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: { id: 1 }, menuMappings: [] });
+  };
+
+  it("Clover-only org (Square module off): reaches Clover via /app/pos and never queries Square", async () => {
+    session.modules = [];
+    clover();
+    renderAt("/app/pos");
+    expect(await screen.findByText("Clover connection panel")).toBeVisible();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/clover");
+    expect(api.fetchPilotSquareStatus).not.toHaveBeenCalled();
+  });
+
+  it("Clover-only org: direct /app/pos/clover works; /app/pos/square and legacy /app/square bounce to Clover", async () => {
+    session.modules = [];
+    clover();
+    renderAt("/app/pos/clover");
+    expect(await screen.findByText("Clover connection panel")).toBeVisible();
+    renderAt("/app/pos/square");
+    await waitFor(() => expect(screen.getAllByTestId("where").some((n) => n.textContent === "/app/pos/clover")).toBe(true));
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+  });
+
+  it("Clover-only org with unmapped location: offers Clover setup only, no Square option", async () => {
+    session.modules = [];
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(false));
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-option-clover")).toBeVisible();
+    expect(screen.queryByTestId("pos-option-square")).not.toBeInTheDocument();
+  });
+
+  it("Clover-only org: a Square OAuth error param does not route to the Square workspace", async () => {
+    session.modules = [];
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(false));
+    renderAt("/app/pos?error=square_authorization_denied");
+    expect(await screen.findByTestId("pos-option-clover")).toBeVisible();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos?error=square_authorization_denied");
+  });
+
+  it("Square-only org (Clover not allowlisted): Square workspace works, no Clover option, /app/pos/clover is refused", async () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    renderAt("/app/pos/clover");
+    expect(await screen.findByText("Square workspace")).toBeVisible();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/square");
+    expect(screen.queryByText("Clover connection panel")).not.toBeInTheDocument();
+  });
+
+  it("both disabled: shows a clear unavailable state with no provider workspace and no Square request", async () => {
+    session.modules = [];
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-unavailable")).toBeVisible();
+    expect(screen.queryByTestId("pos-option-square")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pos-option-clover")).not.toBeInTheDocument();
+    expect(api.fetchPilotSquareStatus).not.toHaveBeenCalled();
+    renderAt("/app/pos/square");
+    await waitFor(() => expect(screen.getAllByTestId("pos-unavailable").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+  });
+
+  it("non-owner in a Clover-only org (Clover status 403): explains owner-only setup, no Square, no Clover workspace", async () => {
+    session.modules = [];
+    api.fetchPilotCloverStatus.mockRejectedValue(Object.assign(new (await import("../../src/pilot/pilotApi")).PilotApiError("Forbidden", 403)));
+    renderAt("/app/pos/clover");
+    expect(await screen.findByTestId("pos-unavailable")).toHaveTextContent("managed by the organization owner");
+    expect(screen.queryByText("Clover connection panel")).not.toBeInTheDocument();
+  });
+
+  it("both modules on, different locations still resolve independently (legacy /app/square keeps working)", async () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    clover();
+    api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: null, menuMappings: [] });
+    renderAt("/app/square?x=1");
+    expect(await screen.findByText("Square workspace")).toBeVisible();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/square?x=1");
   });
 });

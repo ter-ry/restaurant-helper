@@ -232,11 +232,9 @@ const pilotAppRoutes = pilotAppEnabled
               { path: "square", element: <PilotLegacySquareRedirect /> },
               {
                 path: "pos",
-                element: (
-                  <PilotModuleGate moduleKey="SQUARE_INTEGRATION" moduleName="POS">
-                    <PilotPosLayout />
-                  </PilotModuleGate>
-                ),
+                // Provider-neutral: no Square-only gate here. Square needs its module (checked in the resolver and
+                // /app/pos/square); Clover keeps its own server-enforced allowlist and owner-only checks.
+                element: <PilotPosLayout />,
                 children: [
                   { index: true, element: <PilotPosEntry /> },
                   { path: "square", element: <PilotPosSquareRoute /> },

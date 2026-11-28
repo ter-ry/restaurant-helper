@@ -15,6 +15,8 @@ type World = {
   cloverConnected: boolean;
   cloverMappedLocations: number[];
   failSquareStatus: boolean;
+  modules: string[];
+  squareRequests: number;
   mutations: string[];
 };
 
@@ -29,7 +31,7 @@ const VIEWPORTS = [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { 
 const json = (route: Route, payload: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
 
 function newWorld(overrides: Partial<World> = {}): World {
-  return { currentLocationId: 7, squareMappedLocations: [], squareConnected: false, cloverEnabled: true, cloverConnected: false, cloverMappedLocations: [], failSquareStatus: false, mutations: [], ...overrides };
+  return { currentLocationId: 7, squareMappedLocations: [], squareConnected: false, cloverEnabled: true, cloverConnected: false, cloverMappedLocations: [], failSquareStatus: false, modules: MODULES, squareRequests: 0, mutations: [], ...overrides };
 }
 
 function squareConnection(world: World) {
@@ -50,14 +52,15 @@ async function install(page: Page, world: World) {
     if (method !== "GET") world.mutations.push(`${method} ${pathname}`);
     const current = LOCATIONS.find((l) => l.id === world.currentLocationId)!;
     if (pathname === "/api/auth/me") {
-      return json(route, { user: { id: 1, email: "owner@example.com", isActive: true, createdAt: null, updatedAt: null }, platformRole: null, membershipRole: "owner", currentOrganizationId: ORG.id, currentLocationId: current.id, csrfToken: "csrf-token", enabledModuleKeys: MODULES, organizations: [{ organization: ORG, membershipRole: "owner", selected: true }] });
+      return json(route, { user: { id: 1, email: "owner@example.com", isActive: true, createdAt: null, updatedAt: null }, platformRole: null, membershipRole: "owner", currentOrganizationId: ORG.id, currentLocationId: current.id, csrfToken: "csrf-token", enabledModuleKeys: world.modules, organizations: [{ organization: ORG, membershipRole: "owner", selected: true }] });
     }
     if (pathname === "/api/auth/csrf") return json(route, { csrfToken: "csrf-token" });
     if (pathname.startsWith("/api/organizations")) {
-      const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: current, membershipRole: "owner", enabledModuleKeys: MODULES };
+      const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: current, membershipRole: "owner", enabledModuleKeys: world.modules };
       return json(route, { organizations: [{ organization: ORG, membershipRole: "owner", selected: true }], currentOrganizationId: ORG.id, currentMembershipId: 1, currentLocationId: current.id, currentOrganization: bundle, ...bundle });
     }
     if (pathname === "/api/integrations/square/status") {
+      world.squareRequests += 1;
       if (world.failSquareStatus) return json(route, { error: "Square status is unavailable." }, 503);
       return json(route, { connection: world.squareConnected ? squareConnection(world) : null });
     }
@@ -156,6 +159,33 @@ for (const viewport of VIEWPORTS) {
       if (viewport.width >= 1024) {
         await expect(page.getByRole("link", { name: "POS", exact: true }).first()).toBeVisible();
       }
+    });
+
+    test("Clover-only org without the Square module reaches Clover through /app/pos and the POS nav", async ({ page }) => {
+      const modules = MODULES.filter((m) => m !== "SQUARE_INTEGRATION");
+      const world = newWorld({ modules, cloverConnected: true, cloverMappedLocations: [7] });
+      await install(page, world);
+      await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL(/\/app\/pos\/clover$/);
+      await expect(page.getByText("Clover sandbox", { exact: true })).toBeVisible();
+      await page.goto("/app/square", { waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL(/\/app\/pos\/clover$/);
+      await page.goto("/app/pos/square", { waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL(/\/app\/pos\/clover$/);
+      expect(world.squareRequests).toBe(0);
+      expect(world.mutations).toEqual([]);
+      await expectNoOverflow(page);
+    });
+
+    test("org with neither Square module nor Clover allowlist sees a clear unavailable state", async ({ page }) => {
+      const modules = MODULES.filter((m) => m !== "SQUARE_INTEGRATION");
+      const world = newWorld({ modules, cloverEnabled: false });
+      await install(page, world);
+      await page.goto("/app/pos/clover", { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("pos-unavailable")).toBeVisible();
+      expect(world.squareRequests).toBe(0);
+      expect(world.mutations).toEqual([]);
+      await expectNoOverflow(page);
     });
   });
 }
