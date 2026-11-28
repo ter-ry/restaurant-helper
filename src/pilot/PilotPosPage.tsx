@@ -5,6 +5,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
 import { PilotCloverConnection } from "./PilotCloverConnection";
+import { PilotModuleGate } from "./PilotModuleGate";
 import { PilotSquarePage } from "./PilotSquarePage";
 import { usePilotSession } from "./PilotSessionProvider";
 import { usePosProvider, type PosProviderResolution } from "./pos/posProvider";
@@ -65,7 +66,7 @@ export function PilotPosEntry() {
     return <Navigate to={`/app/pos/clover${carry}`} replace />;
   }
   // A Square OAuth callback error must reach the Square workspace even if the location is not yet connected/mapped.
-  if (resolution.kind === "unconnected" && (new URLSearchParams(routerLocation.search).get("error") ?? "").startsWith("square_")) {
+  if (resolution.kind === "unconnected" && resolution.squareAvailable && (new URLSearchParams(routerLocation.search).get("error") ?? "").startsWith("square_")) {
     return <Navigate to={`/app/pos/square${carry}`} replace />;
   }
   const name = currentLocation?.name ?? "this location";
@@ -83,10 +84,25 @@ export function PilotPosEntry() {
     );
   }
 
+  if (!resolution.squareAvailable && !resolution.cloverAvailable) {
+    return (
+      <Card className="workspace-card" data-testid="pos-unavailable">
+        <h1 className="text-xl font-bold text-ink">POS</h1>
+        <p className="mt-2 text-sm text-muted">
+          {resolution.cloverRestricted
+            ? "Point-of-sale setup is managed by the organization owner. Ask them which system this location uses."
+            : "Point-of-sale connections are not enabled for this organization. Nothing was changed."}
+        </p>
+        <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-ink underline" to="/app/dashboard">Back to dashboard</Link>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <SectionHeader title="Connect your point-of-sale" description={`${name} is not connected to a point-of-sale yet. Choose the system this location uses.`} />
       <div className="grid gap-4 md:grid-cols-2">
+        {resolution.squareAvailable ? (
         <Card className="workspace-card" data-testid="pos-option-square">
           <div className="flex items-start justify-between gap-2">
             <h2 className="text-lg font-bold text-ink">Square</h2>
@@ -95,6 +111,7 @@ export function PilotPosEntry() {
           <p className="mt-2 text-sm text-muted">Import sales, map menu items to recipes and keep usage and Daily Close current.</p>
           <div className="mt-4"><Link className={cardLink} to="/app/pos/square"><Plug className="h-4 w-4" />{resolution.squareOrgConnected ? `Set up Square for ${name}` : "Set up Square"}</Link></div>
         </Card>
+        ) : null}
         {resolution.cloverAvailable ? (
           <Card className="workspace-card" data-testid="pos-option-clover">
             <div className="flex items-start justify-between gap-2">
@@ -120,8 +137,12 @@ export function PilotPosEntry() {
 export function PilotPosSquareRoute() {
   const resolution = usePosResolution();
   const routerLocation = useLocation();
-  if (resolution.kind === "clover" || resolution.kind === "conflict") return <Navigate to={`/app/pos${routerLocation.search}${routerLocation.hash}`} replace />;
-  return <PilotSquarePage />;
+  if (resolution.kind === "clover" || resolution.kind === "conflict" || !resolution.squareAvailable) return <Navigate to={`/app/pos${routerLocation.search}${routerLocation.hash}`} replace />;
+  return (
+    <PilotModuleGate moduleKey="SQUARE_INTEGRATION" moduleName="Square Integration">
+      <PilotSquarePage />
+    </PilotModuleGate>
+  );
 }
 
 /** /app/pos/clover: Clover workspace; never shown for a Square or conflicting location. */

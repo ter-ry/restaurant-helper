@@ -23,10 +23,13 @@ export interface PosProviderResolution {
   /** Clover status is owner-only; true when the signed-in user cannot read it. */
   cloverRestricted: boolean;
   cloverOrgConnected: boolean;
+  /** The Square module is enabled for this organization. */
+  squareAvailable: boolean;
 }
 
 export interface PosProviderInputs {
   locationId: number;
+  squareAvailable?: boolean;
   squareConnection: { status: string; locations?: Array<{ mappings: Array<{ restaurantLocationId: number }> }> } | null;
   clover: { enabled: boolean; restricted: boolean; connection: { status: string } | null; locationMapped: boolean };
 }
@@ -46,6 +49,7 @@ export function resolvePosProvider(input: PosProviderInputs): PosProviderResolut
     cloverAvailable: input.clover.enabled,
     cloverRestricted: input.clover.restricted,
     cloverOrgConnected: cloverConnected,
+    squareAvailable: input.squareAvailable ?? true,
   };
 }
 
@@ -56,7 +60,7 @@ export type PosProviderState =
   | { status: "ready"; resolution: PosProviderResolution; key: string };
 
 export function usePosProvider(): PosProviderState & { reload: () => void } {
-  const { organization, currentLocation, user } = usePilotSession();
+  const { organization, currentLocation, user, enabledModuleKeys } = usePilotSession();
   const routerLocation = useLocation();
   // Every visit to the /app/pos entry re-resolves, so a connect/disconnect/mapping change made inside a
   // workspace is reflected without a browser reload. Child routes keep the last entry key (no extra fetch).
@@ -68,6 +72,8 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
   const organizationId = organization?.id ?? null;
   const locationId = currentLocation?.id ?? null;
   const userId = user?.id ?? null;
+  // Square is an independently enabled module: an org without it is "no Square", never blocked from Clover.
+  const squareModuleEnabled = enabledModuleKeys.includes("SQUARE_INTEGRATION");
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -79,7 +85,7 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
     setState({ status: "loading" });
     try {
       const [square, cloverStatus] = await Promise.all([
-        fetchPilotSquareStatus(organizationId).then(
+        (squareModuleEnabled ? fetchPilotSquareStatus(organizationId) : Promise.resolve({ connection: null })).then(
           (status) => status.connection,
           (err: unknown) => {
             // Square can be disabled or restricted (403/404) while Clover is available: that is "no Square", not a failure.
@@ -109,6 +115,7 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
         key,
         resolution: resolvePosProvider({
           locationId,
+          squareAvailable: squareModuleEnabled,
           squareConnection: square,
           clover: {
             enabled: Boolean(cloverStatus.status?.enabled),
@@ -122,7 +129,7 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
       if (requestId.current !== id) return;
       setState({ status: "error", message: err instanceof Error ? err.message : "Could not determine the point-of-sale provider." });
     }
-  }, [organizationId, locationId, key]);
+  }, [organizationId, locationId, key, squareModuleEnabled]);
 
   useEffect(() => {
     void load();

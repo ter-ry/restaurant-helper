@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotLegacySquareRedirect, PilotPosCloverRoute, PilotPosEntry, PilotPosLayout, PilotPosSquareRoute } from "../../src/pilot/PilotPosPage";
 import { resolvePosProvider } from "../../src/pilot/pos/posProvider";
 
-const session = vi.hoisted(() => ({ locationId: 1 as number | null }));
+const session = vi.hoisted(() => ({ locationId: 1 as number | null, modules: ["SQUARE_INTEGRATION"] as string[] }));
 const api = vi.hoisted(() => ({
   fetchPilotSquareStatus: vi.fn(),
   fetchPilotCloverStatus: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock("../../src/pilot/pilotApi", async () => {
 vi.mock("../../src/pilot/PilotSessionProvider", () => ({
   usePilotSession: () => ({
     user: { id: 1 },
+    enabledModuleKeys: session.modules,
     organization: { id: 7, name: "Org" },
     locations: [{ id: 1, name: "King West" }, { id: 2, name: "Queen East" }],
     currentLocation: session.locationId ? { id: session.locationId, name: session.locationId === 1 ? "King West" : "Queen East" } : null,
@@ -56,6 +57,7 @@ function renderAt(path: string) {
 
 beforeEach(() => {
   session.locationId = 1;
+  session.modules = ["SQUARE_INTEGRATION"];
   Object.values(api).forEach((m) => m.mockReset());
   api.fetchPilotSquareStatus.mockResolvedValue({ connection: null });
   api.fetchPilotCloverStatus.mockResolvedValue({ enabled: false, connection: null });
@@ -195,6 +197,40 @@ describe("POS workspace routing", () => {
     renderAt("/app/pos");
     expect(await screen.findByText("Square workspace")).toBeVisible();
     expect(api.fetchPilotCloverMappings).not.toHaveBeenCalled();
+  });
+
+  it("Clover-only org (Square module off): reaches Clover without calling Square or needing its module", async () => {
+    session.modules = [];
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+    api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: { id: 1 }, menuMappings: [] });
+    renderAt("/app/pos");
+    expect(await screen.findByText("Clover connection panel")).toBeVisible();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/clover");
+    expect(api.fetchPilotSquareStatus).not.toHaveBeenCalled();
+  });
+
+  it("Clover-only org, unconnected: chooser shows Clover only; direct Square URL falls back to the chooser", async () => {
+    session.modules = [];
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(false));
+    renderAt("/app/pos/square");
+    expect(await screen.findByTestId("pos-option-clover")).toBeVisible();
+    expect(screen.queryByTestId("pos-option-square")).toBeNull();
+    expect(screen.queryByText("Square workspace")).toBeNull();
+    expect(screen.getByTestId("where")).toHaveTextContent("/app/pos");
+  });
+
+  it("both providers unavailable: explains it, mutates nothing, no provider workspace", async () => {
+    session.modules = [];
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-unavailable")).toBeVisible();
+    expect(screen.queryByText("Square workspace")).toBeNull();
+    expect(screen.queryByText("Clover connection panel")).toBeNull();
+  });
+
+  it("both providers unavailable: direct /app/pos/clover is not reachable", async () => {
+    session.modules = [];
+    renderAt("/app/pos/clover");
+    expect(await screen.findByTestId("pos-unavailable")).toBeVisible();
   });
 
   it("re-resolves when returning to /app/pos after a provider change, without a browser reload", async () => {

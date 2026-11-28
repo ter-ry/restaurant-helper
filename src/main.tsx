@@ -233,9 +233,7 @@ const pilotAppRoutes = pilotAppEnabled
               {
                 path: "pos",
                 element: (
-                  <PilotModuleGate moduleKey="SQUARE_INTEGRATION" moduleName="POS">
-                    <PilotPosLayout />
-                  </PilotModuleGate>
+                  <PilotPosLayout />
                 ),
                 children: [
                   { index: true, element: <PilotPosEntry /> },
