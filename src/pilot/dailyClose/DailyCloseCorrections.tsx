@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { Badge } from "../../components/Badge";
 import { SectionHeader } from "../../components/SectionHeader";
 import type { PilotDailyCloseCorrection, PilotDailyCloseEffectiveSnapshot } from "../pilotApi";
 import { formatDateTime, formatMoney } from "../workspace/pilotWorkspaceUtils";
@@ -110,9 +109,9 @@ export function DailyCloseCorrections({
       <SectionHeader title="Corrections" description="Sales, tips and usage stay as completed. Counted cash and notes can be corrected with a recorded reason." />
       {done ? <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">{done}</p> : null}
       {corrections.length ? (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[20rem] text-left text-sm" data-testid="original-vs-corrected">
-            <thead><tr className="text-xs uppercase tracking-wide text-muted"><th className="py-1 pr-3 font-bold">Figure</th><th className="py-1 pr-3 font-bold">Original</th><th className="py-1 font-bold">Corrected <Badge tone="orange">Corrected</Badge></th></tr></thead>
+        <div className="mt-3 break-words">
+          <table className="w-full text-left text-sm" data-testid="original-vs-corrected">
+            <thead><tr className="text-xs uppercase tracking-wide text-muted"><th className="py-1 pr-3 font-bold">Figure</th><th className="py-1 pr-3 font-bold">Original</th><th className="py-1 font-bold">Corrected</th></tr></thead>
             <tbody className="align-top">
               <tr className="border-t border-line"><td className="py-2 pr-3 text-muted">Counted cash</td><td className="py-2 pr-3">{money(originalCountedCash)}</td><td className="py-2 font-semibold">{money(currentCash)}</td></tr>
               <tr className="border-t border-line"><td className="py-2 pr-3 text-muted">Over / short</td><td className="py-2 pr-3">{overShortText(originalOverShort)}</td><td className="py-2 font-semibold">{overShortText(effective?.cashReconciliation?.overShort ?? null)}</td></tr>
