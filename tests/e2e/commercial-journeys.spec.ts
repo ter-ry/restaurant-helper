@@ -2380,6 +2380,7 @@ test("Square reconciliation is automatic for daily close and keeps the completed
   await page.getByPlaceholder("Add context for unusual sales, waste, or count discrepancies.").fill("Square sales refreshed automatically before finalize.");
   await page.getByRole("button", { name: "Save notes" }).click();
   await page.getByRole("button", { name: "Complete close" }).click();
+  await page.getByRole("button", { name: "Confirm and complete" }).click();
   await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
   await expect(page.getByText("Read only").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Sync sales" })).toHaveCount(0);
