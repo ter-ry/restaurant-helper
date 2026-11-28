@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotDailyClosePage } from "../../src/pilot/PilotDailyClosePage";
 
 const sessionMock = vi.hoisted(() => ({ usePilotSession: vi.fn() }));
@@ -16,7 +16,9 @@ const api = vi.hoisted(() => ({
 vi.mock("../../src/pilot/PilotSessionProvider", () => ({ usePilotSession: sessionMock.usePilotSession }));
 vi.mock("../../src/pilot/pilotApi", async (importOriginal) => ({ ...((await importOriginal()) as any), ...api }));
 
-const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+// The page derives "today" from the clock; freeze Date so fixtures never age into the future (or fall on a month boundary).
+const NOW = "2026-11-20T15:00:00Z";
+const TODAY = "2026-11-20";
 
 function snapshot(overrides: Record<string, unknown> = {}) {
   return {
@@ -50,7 +52,12 @@ function renderPage(role: string | null = "owner") {
 const cashField = () => within(screen.getByRole("form", { name: "Correct completed close" })).getByRole("spinbutton");
 
 describe("Daily Close journey", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+  });
+  afterEach(() => vi.useRealTimers());
 
   describe("calendar", () => {
     it("shows completed, draft and not-started days from saved closes and opens a chosen date", async () => {
@@ -63,7 +70,7 @@ describe("Daily Close journey", () => {
       expect(within(calendar).getByRole("button", { name: /: Completed$/ })).toHaveAttribute("data-date", day(1));
       expect(within(calendar).getByRole("button", { name: /: Draft in progress$/ })).toHaveAttribute("data-date", day(2));
       const notStarted = calendar.querySelector(`[data-date="${day(3)}"]`) as HTMLElement | null;
-      if (day(3) <= TODAY) expect(notStarted).toHaveAttribute("data-status", "none");
+      expect(notStarted).toHaveAttribute("data-status", "none");
       api.fetchPilotDailyClose.mockResolvedValue(response(history[0], history, { businessDate: day(1) }));
       fireEvent.click(within(calendar).getByRole("button", { name: /: Completed$/ }));
       await waitFor(() => expect(api.fetchPilotDailyClose).toHaveBeenLastCalledWith(7, day(1)));
@@ -207,7 +214,7 @@ describe("Daily Close journey", () => {
 
     it("does not let a slow correction for one close overwrite another close the operator opened", async () => {
       const [y, m] = TODAY.split("-");
-      const other = `${y}-${m}-01` === TODAY ? `${y}-${m}-02` : `${y}-${m}-01`;
+      const other = `${y}-${m}-01`;
       const closeA = completed();
       const closeB = session(10, other, "COMPLETED", completedSnap, "Other day note");
       api.fetchPilotDailyClose.mockResolvedValueOnce(response(closeA, [closeA, closeB]));
