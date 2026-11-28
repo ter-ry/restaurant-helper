@@ -45,14 +45,14 @@ def _setup(square_ids=("LOC-A",), *, status="connected", synced=True):
         sq = SquareLocation(square_connection_id=connection.id, square_location_id=square_id, name=square_id, status="active")
         db.session.add(sq)
         db.session.flush()
-        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id))
+        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_at=datetime(2026, 1, 1, tzinfo=UTC)))
     db.session.flush()
     return org, location, connection
 
 
-def _job(connection, start, end, ids, status="completed"):
+def _job(connection, start, end, ids, status="completed", completed=None):
     db.session.add(SquareSyncJob(
-        square_connection_id=connection.id, job_type="orders", status=status, completed_at=datetime(2026, 9, 1, tzinfo=UTC),
+        square_connection_id=connection.id, job_type="orders", status=status, completed_at=completed or datetime(2026, 9, 1, tzinfo=UTC),
         cursor_json={"startAt": start, "endAt": end, "locationIds": list(ids)},
     ))
     db.session.flush()
