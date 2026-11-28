@@ -181,7 +181,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 # Export pagination/completeness metadata must be readable by the split-origin frontend.
                 response.headers["Access-Control-Expose-Headers"] = "Content-Disposition, X-Export-Complete, X-Export-Row-Count, X-Next-Cursor"
             response.headers.setdefault("Access-Control-Allow-Headers", "Content-Type, Accept, X-CSRFToken, X-CSRF-Token")
-            response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+            response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
         return response
 
     @app.errorhandler(400)

@@ -51,6 +51,7 @@ describe("PilotWorkspaceLayout", () => {
   beforeEach(() => {
     window.localStorage.clear();
     mockSession.membershipRole = "owner";
+    mockSession.enabledModuleKeys = ["MENU_COSTING", "SQUARE_INTEGRATION", "DAILY_CLOSE"];
     mockAttention.fetchPilotAttention.mockReset();
     mockAttention.fetchPilotAttention.mockResolvedValue({ reorder: { count: 1 } });
     mockSession.signOut.mockReset();
@@ -59,10 +60,26 @@ describe("PilotWorkspaceLayout", () => {
     mockSession.refreshSession.mockReset();
   });
 
-  it("shows the new Square and Daily Close routes in the pilot shell navigation", () => {
+  it("keeps POS in the navigation for a Clover-only owner (no Square module) and for Square-only staff, hides it for non-owners without Square", () => {
+    mockSession.enabledModuleKeys = ["DAILY_CLOSE"];
+    const view = renderLayout();
+    expect(screen.getAllByRole("link", { name: "POS" })[0]).toHaveAttribute("href", "/app/pos");
+    view.unmount();
+
+    mockSession.membershipRole = "manager";
+    const staffNoSquare = renderLayout();
+    expect(screen.queryByRole("link", { name: "POS" })).not.toBeInTheDocument();
+    staffNoSquare.unmount();
+
+    mockSession.enabledModuleKeys = ["DAILY_CLOSE", "SQUARE_INTEGRATION"];
+    renderLayout();
+    expect(screen.getAllByRole("link", { name: "POS" })[0]).toHaveAttribute("href", "/app/pos");
+  });
+
+  it("shows the POS and Daily Close routes in the pilot shell navigation", () => {
     renderLayout();
 
-    expect(screen.getByRole("link", { name: "Square" })).toHaveAttribute("href", "/app/square");
+    expect(screen.getByRole("link", { name: "POS" })).toHaveAttribute("href", "/app/pos");
     expect(screen.getByRole("link", { name: "Daily Close" })).toHaveAttribute("href", "/app/daily-close");
     expect(screen.getByText("Dashboard outlet")).toBeVisible();
   });
