@@ -50,7 +50,7 @@ describe("ReportsWorkspace", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading the selected report range");
     expect(screen.queryByText("Bookkeeping export")).not.toBeInTheDocument();
     rerender(<ReportsWorkspace today="2026-11-27" snapshot={snapshot} initialRange={requested} loadedRange={loaded} rangeStatus="error" rangeError="Request failed" initialSection="exports" />);
-    expect(screen.getByRole("status")).toHaveTextContent("Request failed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Request failed");
     expect(screen.queryByText("Bookkeeping export")).not.toBeInTheDocument();
   });
 

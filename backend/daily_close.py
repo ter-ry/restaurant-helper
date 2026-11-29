@@ -163,10 +163,27 @@ def _sales_summary_for_day(connection: SquareConnection | None, location: Restau
 
 
 def _order_import_covers_day(connection: SquareConnection | None, location: RestaurantLocation, start_at: datetime, end_at: datetime) -> bool:
-    """True only when a completed order import recorded a window covering the whole business day for this location's Square locations."""
+    """True only when completed order imports verifiably covered the whole business day for every Square location mapped here.
+
+    Shares the evidence rules of Reports' ``_sales_coverage``: a requested import window is capped at the moment the
+    import completed (sales after that were never fetched), an import only counts for Square locations already mapped
+    to this location when it completed (orders are attributed at import time), and a location with no mapped Square
+    location is never covered.
+    """
     if connection is None:
         return False
     mapped = {str(v) for v in _square_location_ids_for_location(connection, location) if v}
+    if not mapped:
+        return False
+    mapped_at: dict[str, datetime] = {}
+    for square_id, at in (
+        db.session.query(SquareLocation.square_location_id, SquareLocationMapping.mapped_at)
+        .join(SquareLocationMapping, SquareLocationMapping.square_location_id == SquareLocation.id)
+        .filter(SquareLocation.square_connection_id == connection.id, SquareLocationMapping.restaurant_location_id == location.id)
+        .all()
+    ):
+        at = (at.replace(tzinfo=timezone.utc) if at is not None and at.tzinfo is None else at) or datetime.min.replace(tzinfo=timezone.utc)
+        mapped_at[str(square_id)] = max(at, mapped_at.get(str(square_id), at))
     # Newest first, no row cap: a covering import must not lose its evidence just because many later imports exist.
     jobs = (
         SquareSyncJob.query.filter_by(square_connection_id=connection.id, job_type="orders", status="completed")
@@ -184,11 +201,15 @@ def _order_import_covers_day(connection: SquareConnection | None, location: Rest
     for job in jobs:
         cursor = job.cursor_json or {}
         job_start, job_end = parse(cursor.get("startAt")), parse(cursor.get("endAt"))
-        if job_start is None or job_end is None or job_start > start_at or job_end < end_at:
+        completed = job.completed_at
+        if completed is not None and completed.tzinfo is None:
+            completed = completed.replace(tzinfo=timezone.utc)
+        if job_start is None or job_end is None or completed is None:
             continue
-        if not mapped:
-            return True
-        covered |= mapped & {str(v) for v in cursor.get("locationIds", [])}
+        job_end = min(job_end, completed)  # sales after the import ran were not imported
+        if job_start > start_at or job_end < end_at:
+            continue
+        covered |= {str(v) for v in cursor.get("locationIds", []) if str(v) in mapped and mapped_at.get(str(v), completed) <= completed}
         if covered == mapped:  # separate per-location imports of the full day combine
             return True
     return False
