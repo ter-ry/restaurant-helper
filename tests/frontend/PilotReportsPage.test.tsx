@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotReportsPage } from "../../src/pilot/PilotReportsPage";
@@ -17,7 +17,7 @@ const report: any = {
   scope: { organizationId: 1, locationId: 1, locationName: "Harbour Kitchen", timezone: "America/Toronto" },
   period: { view: "weekly", startDate: "2026-10-05", endDate: "2026-10-11", priorStartDate: "2026-09-28", priorEndDate: "2026-10-04" },
   sales: { currency: "CAD", status: "available", available: true, coverage: { status: "verified", confirmedZero: false, coveredDays: 7, periodDays: 7 }, grossItemSales: 180, discounts: 2.7, tax: 0, tips: 4.5, refunds: 0, totalCollected: 181.8, orderCount: 8, unitsSold: 10, source: "square_daily_sales_summaries", byMenuItem: [{ menuItemId: 1, name: "Harbour Burger", category: "Burgers", quantity: 10, grossAmount: 180, netAmount: 177.3, costAvailable: true }], unmappedLines: [] },
-  purchasing: {}, inventory: {}, costing: { estimatedFoodCostPercent: 12.3, costCoveragePercent: 100, costReadySalesAmount: 177.3, totalMappedMenuSalesAmount: 177.3, unmappedNetSalesAfterRefundsAmount: 0, unmappedRefundStatus: "none" }, variance: {}, usageVariance: { valid: false, message: "Physical variance unavailable", rows: [] }, changes: { sales: { current: 181.8, prior: 171.8, delta: 10, percent: 5.8 }, orders: null, purchaseSpend: null, menuMovers: [] }, exceptions: [], generatedAt: "2026-10-07T14:00:00Z",
+  purchasing: { spend: 240, invoiceCount: 3, pendingSpend: 30 }, inventory: { summary: { inventoryValue: 99.4 } }, costing: { estimatedFoodCostPercent: 12.3, costCoveragePercent: 100, costReadySalesAmount: 177.3, totalMappedMenuSalesAmount: 177.3, unmappedNetSalesAfterRefundsAmount: 0, unmappedRefundStatus: "none" }, variance: {}, usageVariance: { valid: false, message: "Physical variance unavailable", rows: [] }, changes: { sales: { current: 181.8, prior: 171.8, delta: 10, percent: 5.8 }, orders: null, purchaseSpend: null, menuMovers: [] }, exceptions: [], generatedAt: "2026-10-07T14:00:00Z",
 };
 
 function renderPage(value = report) {
@@ -41,6 +41,30 @@ describe("PilotReportsPage", () => {
     expect(screen.getByText("$177.30")).toBeInTheDocument();
     expect(screen.getByText("Requested range:")).toBeInTheDocument();
     expect(screen.queryByText("5.8%")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Purchases" }));
+    expect((await screen.findAllByText("$240.00")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Inventory" }));
+    expect(await screen.findByText("$99.40")).toBeInTheDocument();
+  });
+
+  it("shows a verified sales comparison only with a verified prior period", async () => {
+    renderPage({ ...report, period: { ...report.period, priorCoverage: { status: "verified" } } });
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(screen.getByText("5.8%")).toBeInTheDocument();
+
+    cleanup();
+    mockFetch.mockReset();
+    renderPage({ ...report, period: { ...report.period, priorCoverage: { status: "partial" } } });
+    await screen.findAllByRole("heading", { name: "Overview" });
+    expect(screen.queryByText("5.8%")).not.toBeInTheDocument();
+  });
+
+  it("does not call fully refunded activity confirmed zero", async () => {
+    renderPage({ ...report, sales: { ...report.sales, totalCollected: 0, orderCount: 1, unitsSold: 1, coverage: { status: "verified", confirmedZero: false, coveredDays: 7, periodDays: 7 } } });
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(screen.queryByText("Confirmed zero.")).not.toBeInTheDocument();
+    expect(screen.getByText("$0.00")).toBeInTheDocument();
+    expect(screen.getAllByText("1").length).toBeGreaterThan(0);
   });
 
   it("does not present item rankings as a time-series trend", async () => {
