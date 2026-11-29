@@ -18,7 +18,9 @@ Current `origin/main` at handoff: `ee1f9b7e5210cb976d476131adfc9f4f0e5efc2c` (an
 | #416 Reports workspace components | `ec37b0921b43dcb979b10881d4361bc20340cb8e` | Merged in full; its older base was reconciled cleanly onto this candidate. |
 | #422 financial coverage/net-unmapped sales | `6f584d5d870a981b694f2238b2293ee75c8944be` | Cherry-picked only the unique reviewed sales-coverage, refund-aware net-sales, waste-note, and Daily Close boundary fixes; #420's already-present optimization was not duplicated. |
 | #423 Daily Close calendar/correction UI | `c860cf2e1210869d57e4efe1e1dc52d3d0cd72c3` | Cherry-picked the unique UI, stale-response, responsive-layout, and frozen-clock test commits; preserved #408 density files unchanged. |
-| #421 Reports corrected delta | **not incorporated** | Current head `2c056d09947cacdf3f761c928862ef296ed5cfdc` has a frontend CI failure and open R2 findings. Awaiting a corrected, independently reviewed head from Reports Codex. |
+| #421 Reports corrected delta | **not incorporated** | Latest head `184eb5ba1369516c40931b4f97462802351a36d0` has green CI but five unresolved R1/R2 findings, including export origin, backend field-shape, confirmed-zero, and POS error-class issues. Awaiting a reviewed green head. |
+| W1 Daily Close coverage consistency | **not incorporated** | Candidate branch `claude/daily-close-coverage-consistency` at `c9e5d64ad948b66d6ae7581216ee33bd01efda82` is unreviewed and has no PR; do not import it yet. |
+| W2 POS `CustomerApiError` fix | **not incorporated** | No pushed, independently reviewed head or PR is available; do not duplicate the fix from #421/#424. |
 
 The initial five source heads had successful CI and trusted security checks at inspection time;
 #422 and #423 were later verified with green CI, trusted security checks, independent R1 approval,
@@ -46,8 +48,14 @@ review branch `codex/mvp-release-candidate-nov28`.
   remains aligned with the saved `inventoryItemId` after removing an earlier focused row. #408's
   source branch remains frozen; this superseding fix is recorded only on #424.
 - Reports Codex published #421 candidate `ff090ba0fc0d4de6635645ab2ecb51d8b932f2b6`, but it is
-  not incorporated: exact-head CI is failing and R2 still has an open prior-period coverage
-  finding plus route/error-state failures. Incorporation waits for a reviewed green head.
+  not incorporated: it was superseded by `184eb5b`, whose exact-head CI is green but whose five
+  R1/R2 findings remain unresolved. Incorporation waits for a reviewed green head with all threads
+  resolved.
+- W1's `c9e5d64` Daily Close consistency branch is unreviewed; its future-end, pre-mapping,
+  unmapped-location, full-day, multi-location, failed/short, and timezone changes must receive
+  exact-head CI and independent review before incorporation.
+- W2's POS fix remains a coordination dependency because `CustomerApiError` handling affects both
+  the existing #411 code and #421; only one reviewed implementation should land in the candidate.
 - No production, staging, Render, infrastructure, or live-data changes were made.
 
 ## Candidate commits
@@ -62,7 +70,7 @@ review branch `codex/mvp-release-candidate-nov28`.
 
 ## Validation evidence
 
-Current candidate after the stable ingredient-row fix: `b1e48825c57eb44da562c28bd8bd0e06727b94c7`.
+Current approved candidate baseline: `8ba62be7d575b7eb742a46e2f2fd0fe63dc9343a`.
 
 - Backend suite: `python -m pytest backend/tests -q` — **907 passed, 215 skipped**.
 - Frontend typecheck: `npm run typecheck` — **passed**.
@@ -80,6 +88,10 @@ Current candidate after the stable ingredient-row fix: `b1e48825c57eb44da562c28b
 - #421 corrected candidate `ff090ba0fc0d4de6635645ab2ecb51d8b932f2b6`: **not incorporated** because
   exact-head CI is failing and R2 has an open prior-period coverage finding plus route/error-state
   failures. Await a corrected green reviewed head.
+- Latest #421 candidate `184eb5ba1369516c40931b4f97462802351a36d0`: **not incorporated**; exact-head
+  CI is green, but R1/R2 report five unresolved findings.
+- Baseline `8ba62be` exact-head GitHub CI: **green**, including backend/PostgreSQL-RLS, frontend
+  browser tests, and trusted security checks; R1/R2 approved with zero unresolved threads.
 
 The full browser matrix was green at the initial #424 exact head in GitHub CI. A new integrated
 browser run is pending on the pushed final head; local browser execution is environment-dependent.
