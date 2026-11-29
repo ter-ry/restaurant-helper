@@ -65,10 +65,10 @@ def _setup(app, client, monkeypatch, *, environment="sandbox", square_location_i
         sq = SquareLocation(square_connection_id=connection.id, square_location_id=sq_id, name=sq_id, status="ACTIVE", raw_payload_json={})
         db.session.add(sq)
         db.session.flush()
-        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id))
+        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id, mapped_at=datetime(2026, 1, 1, tzinfo=timezone.utc)))
     # A completed order import whose recorded window covers the test business dates (range-specific sales evidence).
     db.session.add(SquareSyncJob(
-        square_connection_id=connection.id, job_type="orders", status="completed", completed_at=datetime(2026, 8, 30, 23, 0, tzinfo=timezone.utc),
+        square_connection_id=connection.id, job_type="orders", status="completed", completed_at=datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc),  # after the business day ended
         cursor_json={"startAt": "2026-08-01T00:00:00Z", "endAt": "2026-09-30T00:00:00Z", "locationIds": list(square_location_ids)},
     ))
     db.session.commit()
