@@ -1063,13 +1063,6 @@
     },
     "exceptions": [
       {
-        "entityType": "square",
-        "href": "/app/square",
-        "severity": "warning",
-        "title": "No completed Square order import covers this period, so sales cannot be verified.",
-        "type": "sales_coverage_incomplete"
-      },
-      {
         "entityType": "stock_count",
         "href": "/app/stock-counts",
         "severity": "info",
@@ -1118,14 +1111,12 @@
       "cancelledOrderCount": 1,
       "coverage": {
         "confirmedZero": false,
-        "coveredDays": 0,
-        "missingDateCount": 1,
-        "missingDates": [
-          "2026-08-30"
-        ],
+        "coveredDays": 1,
+        "missingDateCount": 0,
+        "missingDates": [],
         "periodDays": 1,
-        "reason": "No completed Square order import covers this period, so sales cannot be verified.",
-        "status": "unavailable"
+        "reason": null,
+        "status": "verified"
       },
       "currency": "CAD",
       "discounts": 50.0,
@@ -4260,13 +4251,6 @@
     },
     "exceptions": [
       {
-        "entityType": "square",
-        "href": "/app/square",
-        "severity": "warning",
-        "title": "No completed Square order import covers this period, so sales cannot be verified.",
-        "type": "sales_coverage_incomplete"
-      },
-      {
         "entityType": "stock_count",
         "href": "/app/stock-counts",
         "severity": "info",
@@ -4315,20 +4299,12 @@
       "cancelledOrderCount": 1,
       "coverage": {
         "confirmedZero": false,
-        "coveredDays": 0,
-        "missingDateCount": 7,
-        "missingDates": [
-          "2026-08-24",
-          "2026-08-25",
-          "2026-08-26",
-          "2026-08-27",
-          "2026-08-28",
-          "2026-08-29",
-          "2026-08-30"
-        ],
+        "coveredDays": 7,
+        "missingDateCount": 0,
+        "missingDates": [],
         "periodDays": 7,
-        "reason": "No completed Square order import covers this period, so sales cannot be verified.",
-        "status": "unavailable"
+        "reason": null,
+        "status": "verified"
       },
       "currency": "CAD",
       "discounts": 50.0,
