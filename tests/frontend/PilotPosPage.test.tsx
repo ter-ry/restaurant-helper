@@ -191,6 +191,27 @@ describe("POS workspace routing", () => {
     expect(await screen.findByText("Clover connection panel")).toBeVisible();
   });
 
+  it("treats a Square CustomerApiError 403/404 (the real client error type) as no Square, not a failure", async () => {
+    const { CustomerApiError } = await import("../../src/lib/customerAuth");
+    for (const status of [403, 404]) {
+      api.fetchPilotSquareStatus.mockRejectedValue(new CustomerApiError("Square disabled", status));
+      api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+      api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: { id: 1 }, menuMappings: [] });
+      const { unmount } = renderAt("/app/pos/clover");
+      expect(await screen.findByText("Clover connection panel")).toBeVisible();
+      unmount();
+    }
+  });
+
+  it("still surfaces a Square CustomerApiError 500 as a retryable failure", async () => {
+    const { CustomerApiError } = await import("../../src/lib/customerAuth");
+    api.fetchPilotSquareStatus.mockRejectedValue(new CustomerApiError("boom", 500));
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+    api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: { id: 1 }, menuMappings: [] });
+    renderAt("/app/pos/clover");
+    await waitFor(() => expect(screen.queryByText("Clover connection panel")).toBeNull());
+  });
+
   it("does not call the feature-gated mapping endpoint when mapping is disabled, and never blocks Square", async () => {
     api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
     api.fetchPilotCloverStatus.mockResolvedValue({ ...cloverStatus(true), mappingEnabled: false });
