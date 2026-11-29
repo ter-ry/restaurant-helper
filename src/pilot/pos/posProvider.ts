@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { CustomerApiError } from "../../lib/customerAuth";
 import { PilotApiError, fetchPilotCloverMappings, fetchPilotCloverStatus, fetchPilotSquareStatus } from "../pilotApi";
 import { usePilotSession } from "../PilotSessionProvider";
 
@@ -91,7 +92,8 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
               (status) => status.connection,
               (err: unknown) => {
                 // Square can be restricted (403/404) while Clover is available: that is "no Square", not a failure.
-                if (err instanceof PilotApiError && (err.status === 403 || err.status === 404)) return null;
+                // fetchPilotSquareStatus delegates to the customer API client, which throws CustomerApiError (not PilotApiError).
+                if ((err instanceof CustomerApiError || err instanceof PilotApiError) && (err.status === 403 || err.status === 404)) return null;
                 throw err;
               },
             )
