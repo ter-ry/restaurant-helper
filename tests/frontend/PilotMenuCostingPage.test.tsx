@@ -335,6 +335,27 @@ describe("PilotMenuCostingPage", () => {
     await waitFor(() => expect(mockApi.updatePilotMenuCostingMenuItem).toHaveBeenCalledWith(21, expect.objectContaining({ recipeId: null, sellingPrice: 13 })));
   });
 
+  it("keeps the displayed recipe aligned while a menu-item save is pending", async () => {
+    const server = await mockApi.fetchPilotMenuCosting.mock.results[0].value;
+    let resolveSave: (item: typeof server.menuItems[0]) => void = () => undefined;
+    mockApi.updatePilotMenuCostingMenuItem.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getAllByText("Cheesy Toast").at(-1)!);
+    expect(await screen.findByRole("heading", { name: "Edit menu item" })).toBeVisible();
+
+    const recipe = screen.getByRole("combobox", { name: "Recipe" });
+    expect(recipe).toHaveValue("Cheesy Toast");
+    fireEvent.click(screen.getByRole("button", { name: "Update menu item" }));
+    expect(recipe).toBeDisabled();
+    fireEvent.change(recipe, { target: { value: "Unrelated recipe" } });
+    expect(recipe).toHaveValue("Cheesy Toast");
+
+    resolveSave(server.menuItems[0]);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Recipe" })).toHaveValue("Cheesy Toast"));
+    expect(mockApi.updatePilotMenuCostingMenuItem).toHaveBeenCalledWith(21, expect.objectContaining({ recipeId: 1 }));
+  });
+
   it("keeps ingredient drafts local, supports natural numeric typing, and searches inventory by keyboard", async () => {
     render(<PilotMenuCostingPage />);
     await screen.findByText("Menu costing");

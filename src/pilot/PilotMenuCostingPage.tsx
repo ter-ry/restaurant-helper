@@ -902,7 +902,7 @@ export function PilotMenuCostingPage() {
               <CompactField label="Category">
                 <input className="input" value={menuItemDraft.category} onChange={(event) => setMenuItemDraft((current) => ({ ...current, category: event.target.value }))} />
               </CompactField>
-              <SearchableAutocomplete label="Recipe" options={recipes.map((recipe) => ({ id: recipe.id, label: recipe.name, detail: `${formatMenuCostingQuantity(recipe.yieldQuantity)} ${recipe.yieldUnit}` }))} value={menuItemDraft.recipeId} allowEmpty onSearchStateChange={setMenuItemRecipeSearchState} onChange={(recipeId) => setMenuItemDraft((current) => ({ ...current, recipeId }))} placeholder="Search recipes" />
+              <SearchableAutocomplete label="Recipe" options={recipes.map((recipe) => ({ id: recipe.id, label: recipe.name, detail: `${formatMenuCostingQuantity(recipe.yieldQuantity)} ${recipe.yieldUnit}` }))} value={menuItemDraft.recipeId} allowEmpty onSearchStateChange={setMenuItemRecipeSearchState} onChange={(recipeId) => setMenuItemDraft((current) => ({ ...current, recipeId }))} placeholder="Search recipes" disabled={savingMenuItem} />
               <CompactField label="Selling price">
                 <input className="input" inputMode="decimal" type="text" value={menuItemDraft.sellingPrice} onChange={(event) => setMenuItemDraft((current) => ({ ...current, sellingPrice: event.target.value }))} />
               </CompactField>
