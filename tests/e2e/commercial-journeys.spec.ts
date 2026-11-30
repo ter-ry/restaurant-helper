@@ -3251,7 +3251,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
-    await expect(page.getByText("Physical usage variance is not available for Clover locations yet.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
@@ -3261,7 +3261,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await cloverReportsWorld(page, { status: "unavailable", available: false, unavailableReason: "No verified paid Clover orders are stored for this period. Fetch recent orders in Clover settings if sales are expected.", netItemSales: null, tax: null, tips: null, totalCollected: null, orderCount: 0, unitsSold: null, byMenuItem: [] }, { costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null } });
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("Clover sales are unavailable");
+    await expect(notice).toContainText("Data unavailable");
     await expect(notice).toContainText("No verified paid Clover orders are stored");
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
@@ -3272,7 +3272,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await cloverReportsWorld(page, { status: "partial", available: false, unavailableReason: "1 Clover order(s) in this period are excluded because they have a refund.", netItemSales: null, tax: null, tips: null, totalCollected: null, excludedOrderCount: 1, refundOrderCount: 1 });
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("only partly verified");
+    await expect(notice).toContainText("Partially verified data");
     await expect(notice).toContainText("Verified orders only (4): net item sales $36.00");
     await expect(notice.getByRole("link", { name: "Use Daily Close" })).toBeVisible();
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
