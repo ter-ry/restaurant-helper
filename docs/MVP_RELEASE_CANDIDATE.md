@@ -65,7 +65,7 @@ review branch `codex/mvp-release-candidate-nov28`.
 
 ## Validation evidence
 
-Current approved candidate baseline: `8ba62be7d575b7eb742a46e2f2fd0fe63dc9343a`; integrated source head before final docs: `b8ca539` plus the Daily Close reconciliation.
+Current approved candidate baseline: `8ba62be7d575b7eb742a46e2f2fd0fe63dc9343a`; integrated source head: `9bab3f8`.
 
 - Backend suite: `python -m pytest backend/tests -q` — **907 passed, 215 skipped**.
 - Frontend typecheck: `npm run typecheck` — **passed**.
@@ -75,8 +75,8 @@ Current approved candidate baseline: `8ba62be7d575b7eb742a46e2f2fd0fe63dc9343a`;
 - Playwright matrix: **blocked by environment** before test execution; Chromium headless executable is not installed (`browserType.launch: Executable doesn't exist`). No application assertions ran.
 - #422/#423 focused backend coverage: **55 passed, 4 skipped**.
 - #423 focused frontend coverage: **36 passed** across 3 Daily Close files.
-- Full backend suite after integration: **925 passed, 215 skipped** (`python -m pytest backend/tests -q`).
-- Full frontend suite after integration: **61 files / 422 tests passed** (`npm test -- --run`).
+- Full backend suite after integration: **932 passed, 215 skipped** (`python -m pytest backend/tests -q`).
+- Full frontend suite after integration: **62 files / 426 tests passed** (`npm test -- --run`).
 - Final typecheck and production build after integration: **passed**.
 - Ingredient-row regression: **17 tests passed** in `PilotMenuCostingPage.test.tsx`, including the
   stable-key removal/save assertion.
