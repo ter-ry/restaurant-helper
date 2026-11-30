@@ -2442,7 +2442,7 @@ test("owner reaches Reports from the app navigation on desktop and mobile", asyn
     importJob: null,
   };
   await installMockApi(page, state);
-  await page.route("**/api/pilot/reports**", (route) => jsonResponse(route, { sales: { status: "available", available: true, grossItemSales: 0, totalCollected: 0, orderCount: 0, unitsSold: 0, byMenuItem: [], unmappedLines: [] }, purchasing: {}, inventory: {}, costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null }, exceptions: [], generatedAt: nowIso(), period: {}, scope: {}, variance: {}, usageVariance: { valid: false, rows: [] }, changes: null }));
+  await page.route("**/api/pilot/reports**", (route) => { const url = new URL(route.request().url()); return jsonResponse(route, { sales: { status: "available", available: true, grossItemSales: 0, totalCollected: 0, orderCount: 0, unitsSold: 0, byMenuItem: [], unmappedLines: [] }, purchasing: {}, inventory: {}, costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null }, exceptions: [], generatedAt: nowIso(), period: { view: "weekly", startDate: url.searchParams.get("startDate"), endDate: url.searchParams.get("endDate") }, scope: {}, variance: {}, usageVariance: { valid: false, rows: [] }, changes: null }); });
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
@@ -3234,7 +3234,7 @@ async function cloverReportsWorld(page: Page, sales: Record<string, unknown>, ex
     costing: { estimatedFoodCostPercent: 11.11, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null },
     usageVariance: { valid: false, message: "Physical usage variance is not available for Clover locations yet.", rows: [] }, ...extra,
   };
-  await page.route("**/api/pilot/reports**", (route) => jsonResponse(route, report));
+  await page.route("**/api/pilot/reports**", (route) => { const url = new URL(route.request().url()); return jsonResponse(route, { ...report, period: { ...report.period, view: "weekly", startDate: url.searchParams.get("startDate"), endDate: url.searchParams.get("endDate") } }); });
   return report;
 }
 

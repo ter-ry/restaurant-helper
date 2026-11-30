@@ -646,7 +646,12 @@ export interface PilotReportResponse {
   /** "clover" for Clover-only locations; absent for the Square-sourced report. */
   provider?: "clover";
   scope: Record<string, unknown>;
-  period: Record<string, unknown>;
+  period: Record<string, unknown> & {
+    startDate?: string;
+    endDate?: string;
+    /** Additive W1 contract: authoritative evidence for the comparison period, when available. */
+    priorCoverage?: { status: "verified" | "partial" | "unavailable"; reason?: string | null; coveredDays?: number; periodDays?: number };
+  };
   sales: {
     /** Clover reports only: a figure Flowtally cannot verify is null, never zero. */
     source?: string;

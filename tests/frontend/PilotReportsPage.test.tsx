@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotReportsPage } from "../../src/pilot/PilotReportsPage";
+import { calendarWeekRange } from "../../src/pilot/reports/reportDateRange";
+import { locationDateKey } from "../../src/pilot/workspace/timezone";
 
 const mockFetch = vi.hoisted(() => vi.fn());
 vi.mock("../../src/pilot/pilotApi", async () => {
@@ -13,9 +15,10 @@ vi.mock("../../src/pilot/PilotSessionProvider", () => ({
   usePilotSession: () => ({ currentLocation: { id: 1, timezone: "America/Toronto" }, membershipRole: "owner" }),
 }));
 
+const reportRange = calendarWeekRange(locationDateKey(new Date().toISOString(), "America/Toronto"));
 const report: any = {
   scope: { organizationId: 1, locationId: 1, locationName: "Harbour Kitchen", timezone: "America/Toronto" },
-  period: { view: "weekly", startDate: "2026-10-05", endDate: "2026-10-11", priorStartDate: "2026-09-28", priorEndDate: "2026-10-04" },
+  period: { view: "weekly", startDate: reportRange.startDate, endDate: reportRange.endDate, priorStartDate: "2026-09-28", priorEndDate: "2026-10-04" },
   sales: { currency: "CAD", status: "available", available: true, coverage: { status: "verified", confirmedZero: false, coveredDays: 7, periodDays: 7 }, grossItemSales: 180, discounts: 2.7, tax: 0, tips: 4.5, refunds: 0, totalCollected: 181.8, orderCount: 8, unitsSold: 10, source: "square_daily_sales_summaries", byMenuItem: [{ menuItemId: 1, name: "Harbour Burger", category: "Burgers", quantity: 10, grossAmount: 180, netAmount: 177.3, costAvailable: true }], unmappedLines: [] },
   purchasing: { spend: 240, invoiceCount: 3, pendingSpend: 30 }, inventory: { summary: { inventoryValue: 99.4 } }, costing: { estimatedFoodCostPercent: 12.3, costCoveragePercent: 100, costReadySalesAmount: 177.3, totalMappedMenuSalesAmount: 177.3, unmappedNetSalesAfterRefundsAmount: 0, unmappedRefundStatus: "none" }, variance: {}, usageVariance: { valid: false, message: "Physical variance unavailable", rows: [] }, changes: { sales: { current: 181.8, prior: 171.8, delta: 10, percent: 5.8 }, orders: null, purchaseSpend: null, menuMovers: [] }, exceptions: [], generatedAt: "2026-10-07T14:00:00Z",
 };
@@ -65,6 +68,29 @@ describe("PilotReportsPage", () => {
     expect(screen.queryByText("Confirmed zero.")).not.toBeInTheDocument();
     expect(screen.getByText("$0.00")).toBeInTheDocument();
     expect(screen.getAllByText("1").length).toBeGreaterThan(0);
+  });
+
+  it("does not claim net unmapped sales when sales coverage is unavailable or partial", async () => {
+    renderPage({ ...report, sales: { ...report.sales, status: "unavailable", available: false, totalCollected: null, coverage: { status: "unavailable", reason: "No completed import covers this period." } }, costing: { ...report.costing, unmappedNetSalesAfterRefundsAmount: 0 } });
+    await openSales();
+    const unavailableMetric = screen.getByText("Net unmapped sales").closest("article") as HTMLElement;
+    expect(unavailableMetric).toHaveTextContent("Unavailable");
+    expect(unavailableMetric).not.toHaveTextContent("Confirmed zero");
+
+    cleanup();
+    mockFetch.mockReset();
+    renderPage({ ...report, sales: { ...report.sales, status: "partial", available: false, coverage: { status: "partial", reason: "Sales are verified for 5 of 7 days." } }, costing: { ...report.costing, unmappedNetSalesAfterRefundsAmount: 0 } });
+    await openSales();
+    const partialMetric = screen.getByText("Net unmapped sales").closest("article") as HTMLElement;
+    expect(partialMetric).toHaveTextContent("Unavailable");
+    expect(partialMetric).toHaveTextContent("Partially verified");
+  });
+
+  it("rejects a response whose period does not match the requested range", async () => {
+    mockFetch.mockResolvedValueOnce({ ...report, period: { ...report.period, startDate: "2020-01-01" } });
+    render(<MemoryRouter><PilotReportsPage /></MemoryRouter>);
+    expect(await screen.findByText("The report service returned a different date range than requested.")).toBeInTheDocument();
+    expect(screen.queryByText("The authoritative report does not provide a daily sales series for this range.")).not.toBeInTheDocument();
   });
 
   it("does not present item rankings as a time-series trend", async () => {
