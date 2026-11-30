@@ -3233,7 +3233,12 @@ async function cloverReportsWorld(page: Page, sales: Record<string, unknown>, ex
     costing: { estimatedFoodCostPercent: 11.11, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null },
     usageVariance: { valid: false, message: "Physical usage variance is not available for Clover locations yet.", rows: [] }, ...extra,
   };
-  await page.route("**/api/pilot/reports**", (route) => jsonResponse(route, report));
+  await page.route("**/api/pilot/reports**", (route) => {
+    const requested = new URL(route.request().url());
+    const startDate = requested.searchParams.get("startDate") ?? report.period.startDate;
+    const endDate = requested.searchParams.get("endDate") ?? report.period.endDate;
+    return jsonResponse(route, { ...report, period: { ...report.period, view: "weekly", startDate, endDate } });
+  });
   return report;
 }
 
