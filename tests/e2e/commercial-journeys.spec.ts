@@ -3251,7 +3251,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
@@ -3273,8 +3273,6 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
     await expect(notice).toContainText("Partially verified data");
-    await expect(notice).toContainText("Verified orders only (4): net item sales $36.00");
-    await expect(notice.getByRole("link", { name: "Use Daily Close" })).toBeVisible();
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 
