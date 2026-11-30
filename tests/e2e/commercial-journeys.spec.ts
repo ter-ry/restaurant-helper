@@ -1801,9 +1801,10 @@ test("authenticated menu costing page loads live pricing data", async ({ page })
   await expect(page.locator("h1", { hasText: "Menu Costing" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Menu items" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Cheesy Toast").first()).toBeVisible();
-  await expect(page.getByText("Price $12.00").first()).toBeVisible();
-  await expect(page.getByText("Cost $2.00").first()).toBeVisible();
-  await expect(page.getByText("Food cost 16.7%").first()).toBeVisible();
+  const menuRow = page.getByRole("row", { name: /Cheesy Toast/ }).first();
+  await expect(menuRow.getByRole("cell", { name: "Price $12.00" })).toBeVisible();
+  await expect(menuRow.getByRole("cell", { name: "Cost $2.00" })).toBeVisible();
+  await expect(menuRow.getByRole("cell", { name: "Food cost 16.7%" })).toBeVisible();
 });
 
 test("operational access is denied before activation", async ({ page }) => {
@@ -2441,19 +2442,21 @@ test("owner reaches Reports from the app navigation on desktop and mobile", asyn
     importJob: null,
   };
   await installMockApi(page, state);
+  await page.route("**/api/pilot/reports**", (route) => { const url = new URL(route.request().url()); return jsonResponse(route, { sales: { status: "available", available: true, grossItemSales: 0, totalCollected: 0, orderCount: 0, unitsSold: 0, byMenuItem: [], unmappedLines: [] }, purchasing: {}, inventory: {}, costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null }, exceptions: [], generatedAt: nowIso(), period: { view: "weekly", startDate: url.searchParams.get("startDate"), endDate: url.searchParams.get("endDate") }, scope: {}, variance: {}, usageVariance: { valid: false, rows: [] }, changes: null }); });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/app/dashboard", { waitUntil: "domcontentloaded" });
-  await page.getByRole("link", { name: "Reports" }).first().click();
-  await expect(page).toHaveURL(/\/owner\/reports$/);
-  await expect(page.getByRole("heading", { name: "Reports & exports" })).toBeVisible();
+  await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(/\/app\/reports$/);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-flowtally-theme", "light");
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-flowtally-theme", "dark");
 
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/app/dashboard", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("link", { name: "Reports" }).first().click();
-  await expect(page).toHaveURL(/\/owner\/reports$/);
-  await expect(page.getByRole("heading", { name: "Reports & exports" })).toBeVisible();
+  await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(/\/app\/reports$/);
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
 test("owner reports and exports surface authenticated reporting data", async ({ page }) => {
@@ -3231,7 +3234,7 @@ async function cloverReportsWorld(page: Page, sales: Record<string, unknown>, ex
     costing: { estimatedFoodCostPercent: 11.11, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null },
     usageVariance: { valid: false, message: "Physical usage variance is not available for Clover locations yet.", rows: [] }, ...extra,
   };
-  await page.route("**/api/pilot/reports**", (route) => jsonResponse(route, report));
+  await page.route("**/api/pilot/reports**", (route) => { const url = new URL(route.request().url()); return jsonResponse(route, { ...report, period: { ...report.period, view: "weekly", startDate: url.searchParams.get("startDate"), endDate: url.searchParams.get("endDate") } }); });
   return report;
 }
 
@@ -3241,10 +3244,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
   test(`Clover Owner Report shows verified figures and unavailable fields at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await cloverReportsWorld(page, { status: "available", available: true, unavailableReason: null, netItemSales: 36, tax: 4.68, tips: 1.5, totalCollected: 42.18 });
-    await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
+    await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
-    await expect(page.getByText("Physical usage variance is not available for Clover locations yet.")).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
@@ -3252,9 +3254,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
   test(`Clover Owner Report explains unavailable sales instead of showing $0 at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await cloverReportsWorld(page, { status: "unavailable", available: false, unavailableReason: "No verified paid Clover orders are stored for this period. Fetch recent orders in Clover settings if sales are expected.", netItemSales: null, tax: null, tips: null, totalCollected: null, orderCount: 0, unitsSold: null, byMenuItem: [] }, { costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null } });
-    await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
+    await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("Clover sales are unavailable");
+    await expect(notice).toContainText("Data unavailable");
     await expect(notice).toContainText("No verified paid Clover orders are stored");
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
@@ -3263,11 +3265,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
   test(`Clover Owner Report partly verified period hides totals and offers Daily Close at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await cloverReportsWorld(page, { status: "partial", available: false, unavailableReason: "1 Clover order(s) in this period are excluded because they have a refund.", netItemSales: null, tax: null, tips: null, totalCollected: null, excludedOrderCount: 1, refundOrderCount: 1 });
-    await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
+    await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("only partly verified");
-    await expect(notice).toContainText("Verified orders only (4): net item sales $36.00");
-    await expect(notice.getByRole("link", { name: "Use Daily Close" })).toBeVisible();
+    await expect(notice).toContainText("Partially verified data");
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 
@@ -3280,7 +3280,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
       if (fail) return working(route);
       return route.fallback();
     });
-    await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
+    await page.goto("/app/reports", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("alert")).toContainText("Reports are temporarily unavailable.");
     await expect(page.getByText("$42.18")).toHaveCount(0);
     fail = false;

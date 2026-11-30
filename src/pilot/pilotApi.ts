@@ -646,12 +646,18 @@ export interface PilotReportResponse {
   /** "clover" for Clover-only locations; absent for the Square-sourced report. */
   provider?: "clover";
   scope: Record<string, unknown>;
-  period: Record<string, unknown>;
+  period: Record<string, unknown> & {
+    startDate?: string;
+    endDate?: string;
+    /** Additive W1 contract: authoritative evidence for the comparison period, when available. */
+    priorCoverage?: { status: "verified" | "partial" | "unavailable"; reason?: string | null; coveredDays?: number; periodDays?: number };
+  };
   sales: {
     /** Clover reports only: a figure Flowtally cannot verify is null, never zero. */
     source?: string;
     status?: "available" | "partial" | "unavailable";
     available?: boolean;
+    coverage?: { status: "verified" | "partial" | "unavailable"; reason?: string | null; confirmedZero?: boolean; coveredDays?: number; periodDays?: number; missingDates?: string[]; missingDateCount?: number };
     unavailableReason?: string | null;
     includesToday?: boolean;
     grossItemSales: number | null;
@@ -672,7 +678,7 @@ export interface PilotReportResponse {
   };
   purchasing: Record<string, unknown>;
   inventory: Record<string, unknown>;
-  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
+  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; unmappedSalesAmount?: number | null; unmappedNetSalesAmount?: number | null; unmappedRefundedNetAmount?: number | null; unmappedNetSalesAfterRefundsAmount?: number | null; unmappedRefundStatus?: "none" | "applied" | "partial_unallocated"; unmappedPartialRefundLineCount?: number; unmappedNetSalesPercentOfNet?: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
   variance: Record<string, unknown>;
   usageVariance: { valid: boolean; message?: string | null; rows: Array<Record<string, any>> };
   changes: { sales?: Record<string, any> | null; orders?: Record<string, any> | null; purchaseSpend?: Record<string, any> | null; menuMovers: Array<Record<string, any>> } | null;
@@ -745,6 +751,8 @@ export interface PilotMenuCostingRecipe {
   ingredients: PilotMenuCostingRecipeIngredient[];
   totalCost: number | null;
   costPerYield: number | null;
+  totalCostExact?: number | null;
+  costPerYieldExact?: number | null;
   costAvailable: boolean;
   warnings: string[];
   createdByUserId: number | null;
@@ -766,6 +774,8 @@ export interface PilotMenuCostingMenuItem {
   notes: string;
   recipe: PilotMenuCostingRecipe | null;
   recipeCostPerYield: number | null;
+  recipeCostPerYieldExact?: number | null;
+  recipeCostPerYieldRounded?: number | null;
   grossProfit: number | null;
   foodCostPercent: number | null;
   grossMarginPercent: number | null;
@@ -1480,6 +1490,17 @@ export async function updatePilotMenuCostingRecipe(recipeId: number, payload: Re
     headers: {
       "Content-Type": "application/json",
     },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function savePilotMenuCostingRecipe(recipeId: number | null, payload: Record<string, unknown>) {
+  const path = recipeId == null
+    ? "/api/pilot/menu-costing/recipes/save"
+    : `/api/pilot/menu-costing/recipes/${recipeId}/save`;
+  return requestCsrfJson<PilotMenuCostingRecipe>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }

@@ -33,16 +33,16 @@ async function installSession(page: Page, membershipRole: "owner" | "manager", m
 const ALL_MODULES = ["PURCHASES", "INVENTORY", "MENU_COSTING", "SQUARE_INTEGRATION", "DAILY_CLOSE"];
 
 test.describe("workspace navigation visibility", () => {
-  test("owner sees Reports in the desktop sidebar and it opens the Owner Reports route", async ({ page }) => {
+  test("owner sees Reports in the desktop sidebar and it opens the canonical Reports route", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await installSession(page, "owner", ALL_MODULES);
     await page.goto("/app/dashboard");
     const nav = page.getByRole("navigation", { name: "Workspace navigation" });
-    for (const label of ["Dashboard", "Purchases", "Inventory", "Menu Costing", "Square", "Daily Close", "Reports"]) {
+    for (const label of ["Dashboard", "Purchases", "Inventory", "Menu Costing", "POS", "Daily Close", "Reports"]) {
       await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await nav.getByRole("link", { name: "Reports", exact: true }).click();
-    await expect(page).toHaveURL(/\/owner\/reports/);
+    await expect(page).toHaveURL(/\/app\/reports/);
   });
 
   test("manager never sees Reports on desktop", async ({ page }) => {
@@ -60,9 +60,20 @@ test.describe("workspace navigation visibility", () => {
     await page.goto("/app/dashboard");
     const nav = page.getByRole("navigation", { name: "Workspace navigation" });
     await expect(nav.getByRole("link", { name: "Purchases", exact: true })).toBeVisible();
-    for (const label of ["Menu Costing", "Square", "Daily Close"]) {
+    for (const label of ["Menu Costing", "Daily Close"]) {
       await expect(nav.getByRole("link", { name: label, exact: true })).toHaveCount(0);
     }
+    // POS is provider-neutral: an owner without the Square module can still set up Clover (server-enforced allowlist).
+    await expect(nav.getByRole("link", { name: "POS", exact: true })).toBeVisible();
+  });
+
+  test("POS is hidden from a manager when the Square module is not enabled", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installSession(page, "manager", ["PURCHASES", "INVENTORY"]);
+    await page.goto("/app/dashboard");
+    const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+    await expect(nav.getByRole("link", { name: "Purchases", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "POS", exact: true })).toHaveCount(0);
   });
 
   for (const role of ["owner", "manager"] as const) {

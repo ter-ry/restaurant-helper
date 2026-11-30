@@ -37,7 +37,11 @@ const PilotReportsPage = lazyNamed(() => import("./pilot/PilotReportsPage"), "Pi
 const PilotPurchasesPage = lazyNamed(() => import("./pilot/PilotPurchasesPage"), "PilotPurchasesPage");
 const PilotInventoryPage = lazyNamed(() => import("./pilot/PilotInventoryPage"), "PilotInventoryPage");
 const PilotMenuCostingPage = lazyNamed(() => import("./pilot/PilotMenuCostingPage"), "PilotMenuCostingPage");
-const PilotSquarePage = lazyNamed(() => import("./pilot/PilotSquarePage"), "PilotSquarePage");
+const PilotPosLayout = lazyNamed(() => import("./pilot/PilotPosPage"), "PilotPosLayout");
+const PilotPosEntry = lazyNamed(() => import("./pilot/PilotPosPage"), "PilotPosEntry");
+const PilotPosSquareRoute = lazyNamed(() => import("./pilot/PilotPosPage"), "PilotPosSquareRoute");
+const PilotPosCloverRoute = lazyNamed(() => import("./pilot/PilotPosPage"), "PilotPosCloverRoute");
+const PilotLegacySquareRedirect = lazyNamed(() => import("./pilot/PilotPosPage"), "PilotLegacySquareRedirect");
 const PilotDailyClosePage = lazyNamed(() => import("./pilot/PilotDailyClosePage"), "PilotDailyClosePage");
 const PilotSquareUsagePage = lazyNamed(() => import("./pilot/PilotSquareUsagePage"), "PilotSquareUsagePage");
 const PilotStockCountsPage = lazyNamed(() => import("./pilot/PilotStockCountsPage"), "PilotStockCountsPage");
@@ -214,7 +218,7 @@ const pilotAppRoutes = pilotAppEnabled
             children: [
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: "dashboard", element: <PilotDashboardWorkspacePage /> },
-              { path: "reports", element: <LegacyPilotRedirect view="daily" dashboard /> },
+              { path: "reports", element: <PilotReportsPage initialView="weekly" /> },
               { path: "purchases", element: <PilotPurchasesPage /> },
               { path: "inventory", element: <PilotInventoryHubPage /> },
               {
@@ -225,13 +229,17 @@ const pilotAppRoutes = pilotAppEnabled
                   </PilotModuleGate>
                 ),
               },
+              { path: "square", element: <PilotLegacySquareRedirect /> },
               {
-                path: "square",
-                element: (
-                  <PilotModuleGate moduleKey="SQUARE_INTEGRATION" moduleName="Square Integration">
-                    <PilotSquarePage />
-                  </PilotModuleGate>
-                ),
+                path: "pos",
+                // Provider-neutral: no Square-only gate here. Square needs its module (checked in the resolver and
+                // /app/pos/square); Clover keeps its own server-enforced allowlist and owner-only checks.
+                element: <PilotPosLayout />,
+                children: [
+                  { index: true, element: <PilotPosEntry /> },
+                  { path: "square", element: <PilotPosSquareRoute /> },
+                  { path: "clover", element: <PilotPosCloverRoute /> },
+                ],
               },
               {
                 path: "daily-close",

@@ -13,9 +13,9 @@ const navItems = [
   { to: "/app/purchases", label: "Purchases", group: "Operations", icon: ReceiptText },
   { to: "/app/inventory", label: "Inventory", group: "Operations", icon: Package },
   { to: "/app/menu-costing", label: "Menu Costing", group: "Menu & Cost", icon: UtensilsCrossed, moduleKey: "MENU_COSTING" },
-  { to: "/app/square", label: "Square", group: "Sales & Close", icon: SquareStack, moduleKey: "SQUARE_INTEGRATION" },
+  { to: "/app/pos", label: "POS", group: "Sales & Close", icon: SquareStack, posEntry: true },
   { to: "/app/daily-close", label: "Daily Close", group: "Sales & Close", icon: CircleDollarSign, moduleKey: "DAILY_CLOSE" },
-  { to: "/owner/reports", label: "Reports", group: "Reports", icon: BarChart3, ownerOnly: true },
+  { to: "/app/reports", label: "Reports", group: "Reports", icon: BarChart3, ownerOnly: true },
 ];
 
 const navigationGroups = ["Overview", "Operations", "Menu & Cost", "Sales & Close", "Reports"] as const;
@@ -96,7 +96,9 @@ export function PilotWorkspaceLayout() {
   const activeLocationId = currentLocation?.id ?? "";
   const enabledModuleKeySet = useMemo(() => new Set(enabledModuleKeys), [enabledModuleKeys]);
   const visibleNavItems = useMemo(
-    () => navItems.filter((item) => (!item.moduleKey || enabledModuleKeySet.has(item.moduleKey)) && (!("ownerOnly" in item) || membershipRole === "owner")),
+    () => navItems.filter((item) => (!("moduleKey" in item) || !item.moduleKey || enabledModuleKeySet.has(item.moduleKey))
+      // POS is provider-neutral: visible with the Square module, or to owners who can set up Clover (server-enforced allowlist).
+      && (!("posEntry" in item) || enabledModuleKeySet.has("SQUARE_INTEGRATION") || membershipRole === "owner") && (!("ownerOnly" in item) || membershipRole === "owner")),
     [enabledModuleKeySet, membershipRole],
   );
   const visibleNavigationGroups = useMemo(
