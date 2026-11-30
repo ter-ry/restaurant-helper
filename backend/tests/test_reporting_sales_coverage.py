@@ -93,6 +93,29 @@ def test_weekly_report_exposes_authoritative_prior_period_coverage(app):
     assert report["period"]["priorCoverage"]["coveredDays"] == 2
 
 
+def test_prior_coverage_both_verified_partial_and_unavailable(app):
+    # Current period Aug 31-Sep 1 -> prior period Aug 29-30.
+    _, location, connection = _setup()
+    _job(connection, "2026-08-31T04:00:00Z", "2026-09-02T04:00:00Z", ["LOC-A"], completed=datetime(2026, 9, 3, tzinfo=UTC))
+    weekly = dict(location=location, view="weekly", start=date(2026, 8, 31), end=date(2026, 9, 1))
+    # Prior period has no import evidence: unavailable, never a verified zero.
+    report = build_report(**weekly)
+    assert report["sales"]["coverage"]["status"] == "verified"
+    assert report["period"]["priorCoverage"]["status"] == "unavailable"
+    assert report["period"]["priorCoverage"].get("confirmedZero") is not True
+    # Only one of the two prior days imported: partial, with the missing day named.
+    _job(connection, "2026-08-30T04:00:00Z", "2026-08-31T04:00:00Z", ["LOC-A"])
+    report = build_report(**weekly)
+    prior = report["period"]["priorCoverage"]
+    assert prior["status"] == "partial" and prior["coveredDays"] == 1
+    assert report["sales"]["coverage"]["status"] == "verified"
+    # Both prior days imported: verified alongside verified current coverage.
+    _job(connection, "2026-08-29T04:00:00Z", "2026-08-30T04:00:00Z", ["LOC-A"])
+    report = build_report(**weekly)
+    assert report["period"]["priorCoverage"]["status"] == "verified"
+    assert report["sales"]["coverage"]["status"] == "verified"
+
+
 def test_no_import_evidence_is_unavailable_not_zero(app):
     _, location, _ = _setup()
     report = _report(location)
