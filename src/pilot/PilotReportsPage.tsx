@@ -22,7 +22,7 @@ function snapshotFrom(data: PilotReportResponse): ReportsWorkspaceSnapshot {
   const purchase = data.purchasing as Record<string, any>; const inventory = data.inventory as Record<string, any>;
   const priorCoverage = (data.period as any).priorCoverage ?? (sales as any).priorCoverage;
   const bothPeriodsVerified = coverage?.status === "verified" && priorCoverage?.status === "verified";
-  const unmappedStatus = salesStatus === "unavailable" ? "unavailable" : salesStatus === "partial" ? "partial" : data.costing.unmappedRefundStatus === "partial_unallocated" ? "unavailable" : data.costing.unmappedNetSalesAfterRefundsAmount == null ? "unavailable" : availability("available", data.costing.unmappedNetSalesAfterRefundsAmount);
+  const unmappedStatus = salesStatus === "unavailable" || data.costing.unmappedRefundStatus === "partial_unallocated" ? "unavailable" : salesStatus === "partial" ? "partial" : data.costing.unmappedNetSalesAfterRefundsAmount == null ? "unavailable" : availability("available", data.costing.unmappedNetSalesAfterRefundsAmount);
   const salesMetrics: ReportMetric[] = [
     { label: "Total collected", value: unavailable(sales.totalCollected), availability: availability(salesStatus, sales.totalCollected), change: bothPeriodsVerified ? metricChange(data.changes?.sales, "up") : undefined },
     { label: "Orders", value: salesStatus === "unavailable" ? "Unavailable" : numberLabel(sales.orderCount), availability: salesStatus },

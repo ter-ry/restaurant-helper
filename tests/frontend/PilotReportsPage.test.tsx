@@ -93,7 +93,7 @@ describe("PilotReportsPage", () => {
   });
 
   it("never allocates a partial refund into net unmapped sales", async () => {
-    renderPage({ ...report, costing: { ...report.costing, unmappedNetSalesAfterRefundsAmount: 12, unmappedRefundStatus: "partial_unallocated" } });
+    renderPage({ ...report, sales: { ...report.sales, coverage: { status: "partial", reason: "Sales are verified for 5 of 7 days.", coveredDays: 5, periodDays: 7 } }, costing: { ...report.costing, unmappedNetSalesAfterRefundsAmount: 12, unmappedRefundStatus: "partial_unallocated" } });
     await openSales();
     const metric = screen.getByText("Net unmapped sales").closest("article") as HTMLElement;
     expect(within(metric).getAllByText("Unavailable")[0]).toBeInTheDocument();
