@@ -557,6 +557,30 @@ describe("PilotMenuCostingPage", () => {
     expect(screen.getByLabelText("Quantity for ingredient 1")).toHaveValue("3");
   });
 
+  it("keeps the displayed ingredient aligned with the saved id during a slow response", async () => {
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.click(screen.getAllByText("Cheesy Toast")[0]);
+    expect(await screen.findByRole("heading", { name: "Edit recipe" })).toBeVisible();
+
+    const server = await mockApi.fetchPilotMenuCosting.mock.results.at(-1)!.value;
+    const savedRecipe = structuredClone(server.recipes[0]);
+    let resolveSave: (recipe: typeof savedRecipe) => void = () => undefined;
+    mockApi.savePilotMenuCostingRecipe.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    const inventory = screen.getByRole("combobox", { name: "Inventory item" });
+    expect(inventory).toBeDisabled();
+
+    resolveSave(savedRecipe);
+    await waitFor(() => expect(screen.getByText("Recipe Cheesy Toast saved.")).toBeVisible());
+    expect(screen.getByRole("combobox", { name: "Inventory item" })).toHaveValue("Cheese");
+    expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledWith(1, expect.objectContaining({
+      ingredients: [expect.objectContaining({ inventoryItemId: 101 })],
+    }));
+  });
+
   it("keeps a failed recipe-editor save editable", async () => {
     render(<PilotMenuCostingPage />);
     await screen.findByText("Menu costing");

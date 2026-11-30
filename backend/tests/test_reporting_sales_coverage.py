@@ -83,6 +83,16 @@ def test_verified_empty_day_is_a_confirmed_zero(app):
     assert (cov["periodDays"], cov["coveredDays"], cov["missingDates"], cov["missingDateCount"]) == (1, 1, [], 0)
 
 
+def test_weekly_report_exposes_authoritative_prior_period_coverage(app):
+    _, location, connection = _setup()
+    # Current period is Aug 31-Sep 1; its prior period is Aug 29-30.
+    _job(connection, "2026-08-29T04:00:00Z", "2026-08-31T04:00:00Z", ["LOC-A"])
+    report = build_report(location=location, view="weekly", start=date(2026, 8, 31), end=date(2026, 9, 1))
+    assert report["sales"]["coverage"]["status"] == "unavailable"
+    assert report["period"]["priorCoverage"]["status"] == "verified"
+    assert report["period"]["priorCoverage"]["coveredDays"] == 2
+
+
 def test_no_import_evidence_is_unavailable_not_zero(app):
     _, location, _ = _setup()
     report = _report(location)

@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotReportsPage } from "../../src/pilot/PilotReportsPage";
+import { calendarWeekRange } from "../../src/pilot/reports/reportDateRange";
+import { locationDateKey } from "../../src/pilot/workspace/timezone";
 
 const mockFetch = vi.hoisted(() => vi.fn());
 vi.mock("../../src/pilot/pilotApi", async () => {
@@ -15,13 +17,14 @@ vi.mock("../../src/pilot/PilotSessionProvider", () => ({
 
 const report: any = {
   scope: { organizationId: 1, locationId: 1, locationName: "Harbour Kitchen", timezone: "America/Toronto" },
-  period: { view: "weekly", startDate: "2026-10-05", endDate: "2026-10-11", priorStartDate: "2026-09-28", priorEndDate: "2026-10-04" },
+  period: { view: "weekly", startDate: "2026-11-23", endDate: "2026-11-29", priorStartDate: "2026-11-16", priorEndDate: "2026-11-22" },
   sales: { currency: "CAD", status: "available", available: true, coverage: { status: "verified", confirmedZero: false, coveredDays: 7, periodDays: 7 }, grossItemSales: 180, discounts: 2.7, tax: 0, tips: 4.5, refunds: 0, totalCollected: 181.8, orderCount: 8, unitsSold: 10, source: "square_daily_sales_summaries", byMenuItem: [{ menuItemId: 1, name: "Harbour Burger", category: "Burgers", quantity: 10, grossAmount: 180, netAmount: 177.3, costAvailable: true }], unmappedLines: [] },
   purchasing: { spend: 240, invoiceCount: 3, pendingSpend: 30 }, inventory: { summary: { inventoryValue: 99.4 } }, costing: { estimatedFoodCostPercent: 12.3, costCoveragePercent: 100, costReadySalesAmount: 177.3, totalMappedMenuSalesAmount: 177.3, unmappedNetSalesAfterRefundsAmount: 0, unmappedRefundStatus: "none" }, variance: {}, usageVariance: { valid: false, message: "Physical variance unavailable", rows: [] }, changes: { sales: { current: 181.8, prior: 171.8, delta: 10, percent: 5.8 }, orders: null, purchaseSpend: null, menuMovers: [] }, exceptions: [], generatedAt: "2026-10-07T14:00:00Z",
 };
 
 function renderPage(value = report) {
-  mockFetch.mockResolvedValueOnce(value);
+  const requested = calendarWeekRange(locationDateKey(new Date().toISOString(), "America/Toronto"));
+  mockFetch.mockResolvedValueOnce({ ...value, period: { ...value.period, startDate: requested.startDate, endDate: requested.endDate } });
   render(<MemoryRouter><PilotReportsPage /></MemoryRouter>);
 }
 
@@ -104,7 +107,9 @@ describe("PilotReportsPage", () => {
   });
 
   it("drops stale data on a failed retry and recovers", async () => {
-    mockFetch.mockRejectedValueOnce(new Error("Report service unavailable")).mockResolvedValueOnce(report);
+    const requested = calendarWeekRange(locationDateKey(new Date().toISOString(), "America/Toronto"));
+    const loadedReport = { ...report, period: { ...report.period, startDate: requested.startDate, endDate: requested.endDate } };
+    mockFetch.mockRejectedValueOnce(new Error("Report service unavailable")).mockResolvedValueOnce(loadedReport);
     render(<MemoryRouter><PilotReportsPage /></MemoryRouter>);
     expect(await screen.findByText("Report service unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

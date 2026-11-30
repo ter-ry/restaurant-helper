@@ -79,6 +79,7 @@ function SearchableAutocomplete({
   placeholder,
   allowEmpty = false,
   onSearchStateChange,
+  disabled = false,
 }: {
   label: string;
   options: SearchableOption[];
@@ -87,6 +88,7 @@ function SearchableAutocomplete({
   placeholder: string;
   allowEmpty?: boolean;
   onSearchStateChange?: (state: "committed" | "searching" | "cleared") => void;
+  disabled?: boolean;
 }) {
   const selected = options.find((option) => option.id === value);
   const [query, setQuery] = useState(selected?.label ?? "");
@@ -119,8 +121,10 @@ function SearchableAutocomplete({
         aria-controls={`${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-options`}
         value={query}
         placeholder={placeholder}
-        onFocus={() => { setEditing(true); setOpen(true); }}
+        disabled={disabled}
+        onFocus={() => { if (disabled) return; setEditing(true); setOpen(true); }}
         onChange={(event) => {
+          if (disabled) return;
           const nextQuery = event.target.value;
           setEditing(true);
           setQuery(nextQuery);
@@ -131,6 +135,7 @@ function SearchableAutocomplete({
           onSearchStateChange?.(exact ? "committed" : "searching");
         }}
         onKeyDown={(event) => {
+          if (disabled) return;
           if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); setHighlighted((current) => Math.min(current + 1, Math.max(filtered.length - 1, 0))); }
           if (event.key === "ArrowUp") { event.preventDefault(); setHighlighted((current) => Math.max(current - 1, 0)); }
           if (event.key === "Enter") { event.preventDefault(); choose(filtered[highlighted]); }
@@ -138,7 +143,7 @@ function SearchableAutocomplete({
         }}
         onBlur={() => window.setTimeout(() => { setOpen(false); }, 120)}
       />
-      {open ? (
+      {open && !disabled ? (
         <div id={`${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-options`} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-xl border border-line bg-white p-1 shadow-lg">
           {allowEmpty ? <button type="button" role="option" aria-selected={value === ""} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-slate-50" onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(""); onSearchStateChange?.("cleared"); setQuery(""); setEditing(false); setOpen(false); }}>No selection</button> : null}
           {filtered.length ? filtered.map((option, index) => (
@@ -826,7 +831,7 @@ export function PilotMenuCostingPage() {
                     : null;
                   const lineCost = previewUnitCost == null ? null : previewUnitCost * Number(row.quantityRequired);
                   return <div key={row.key} className="grid items-end gap-2 rounded-xl border border-line bg-white p-2 sm:grid-cols-[minmax(0,2fr)_6rem_6rem_7rem_auto]">
-                    <SearchableAutocomplete label="Inventory item" value={row.inventoryItemId} options={selectableInventoryItems.map((candidate) => ({ id: candidate.id, label: candidate.name, detail: `${candidate.stockUnit}${candidate.active ? "" : " · inactive"} · ${candidate.active ? formatMenuCostingUnitCost(candidate.averageUnitCost) : "Cost unavailable"}` }))} onChange={(value) => { const next = selectableInventoryItems.find((candidate) => candidate.id === value); updateIngredientRow(index, { inventoryItemId: value, unit: next?.stockUnit ?? row.unit }); }} placeholder="Search inventory" />
+                    <SearchableAutocomplete label="Inventory item" value={row.inventoryItemId} options={selectableInventoryItems.map((candidate) => ({ id: candidate.id, label: candidate.name, detail: `${candidate.stockUnit}${candidate.active ? "" : " · inactive"} · ${candidate.active ? formatMenuCostingUnitCost(candidate.averageUnitCost) : "Cost unavailable"}` }))} onChange={(value) => { const next = selectableInventoryItems.find((candidate) => candidate.id === value); updateIngredientRow(index, { inventoryItemId: value, unit: next?.stockUnit ?? row.unit }); }} placeholder="Search inventory" disabled={savingRecipe} />
                     <label><span className="sr-only">Quantity</span><input className="input w-full" aria-label={`Quantity for ingredient ${index + 1}`} type="text" inputMode="decimal" value={row.quantityRequired} disabled={savingRecipe} onChange={(event) => updateIngredientRow(index, { quantityRequired: event.target.value })} /></label>
                     <label><span className="sr-only">Unit</span><input className="input w-full" aria-label={`Unit for ingredient ${index + 1}`} value={row.unit} disabled={savingRecipe} onChange={(event) => updateIngredientRow(index, { unit: event.target.value })} /></label>
                     <span className="pb-2 text-sm text-muted" aria-live="polite">{lineCost == null ? "Cost unavailable" : formatCost(lineCost)}</span>

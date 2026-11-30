@@ -492,6 +492,7 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
     unmapped_refunded = sum((_dec(row["refundedNetAmount"]) for row in unmapped), Decimal("0"))
     unmapped_partial_lines = sum(int(row["partialRefundLineCount"]) for row in unmapped)
     coverage = _sales_coverage(connection, location, start_date, end_date, totals)
+    prior_coverage = _sales_coverage(connection, location, prior_start, prior_end, prior_totals) if prior_start and prior_end and prior_totals is not None else None
     exceptions = []
     if coverage["status"] != "verified":
         exceptions.append({"type": "sales_coverage_incomplete", "severity": "warning", "entityType": "square", "title": coverage["reason"], "href": "/app/square"})
@@ -504,7 +505,7 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
         exceptions.extend({"type": "usage_variance", "severity": "warning", "entityType": "inventory_item", "entityId": row["inventoryItemId"], "title": f"{row['itemName']} usage variance", "href": "/app/square/usage"} for row in usage["rows"] if abs(row["variance"]) > 0)
     response = {
         "scope": {"organizationId": organization_id, "locationId": location.id, "locationName": location.name, "timezone": location.timezone},
-        "period": {"view": view, "startDate": start_date.isoformat(), "endDate": end_date.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None},
+        "period": {"view": view, "startDate": start_date.isoformat(), "endDate": end_date.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None, "priorCoverage": prior_coverage},
         "sales": {"currency": "CAD", "grossItemSales": _money(totals["gross"]), "netItemSales": _money(totals["net_item_sales"]), "discounts": _money(totals["discount"]), "tax": _money(totals["tax"]), "tips": _money(totals["tip"]), "refunds": _money(totals["refund"]), "totalCollected": _money(totals["net"]), "orderCount": totals["orders"], "unitsSold": float(totals["units"]) if totals["units"] is not None else None, "cancelledOrderCount": totals["cancelled"], "source": totals["source"], "byMenuItem": menu_sales, "unmappedLines": unmapped, "coverage": coverage},
         "purchasing": purchasing,
         "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": serialize_inventory_movements(InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all())},

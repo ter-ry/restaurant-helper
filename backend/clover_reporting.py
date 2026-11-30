@@ -216,13 +216,15 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
             "menuMovers": [row for row in menu_rows if "quantityDelta" in row],
         }
 
+    current_coverage = {"status": "verified" if period["status"] == "available" else period["status"], "reason": period["reason"], "confirmedZero": False}
+    prior_coverage = None if prior is None else {"status": "verified" if prior["status"] == "available" else prior["status"], "reason": prior["reason"], "confirmedZero": False}
     return {
         "provider": "clover",
         "scope": {"organizationId": organization_id, "locationId": location.id, "locationName": location.name, "timezone": location.timezone},
-        "period": {"view": view, "startDate": start.isoformat(), "endDate": end.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None},
+        "period": {"view": view, "startDate": start.isoformat(), "endDate": end.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None, "priorCoverage": prior_coverage},
         "sales": {
             "currency": "CAD", "source": SOURCE, "provider": "clover", "status": period["status"], "available": available, "unavailableReason": period["reason"],
-            "includesToday": period["includesToday"],
+            "includesToday": period["includesToday"], "coverage": current_coverage,
             # Clover does not give authoritative line gross / discount / refund amounts: unavailable, never zero.
             "grossItemSales": None, "discounts": None, "refunds": None, "cancelledOrderCount": None,
             "netItemSales": _dollars(period["net"]), "tax": _dollars(period["tax"]), "tips": _dollars(period["tips"]),
