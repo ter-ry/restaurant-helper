@@ -26,6 +26,7 @@ function renderPage(value = report) {
   const requested = calendarWeekRange(locationDateKey(new Date().toISOString(), "America/Toronto"));
   mockFetch.mockResolvedValueOnce({ ...value, period: { ...value.period, startDate: requested.startDate, endDate: requested.endDate } });
   render(<MemoryRouter><PilotReportsPage /></MemoryRouter>);
+  return requested;
 }
 
 async function openSales() {
@@ -36,6 +37,20 @@ async function openSales() {
 
 describe("PilotReportsPage", () => {
   beforeEach(() => mockFetch.mockReset());
+
+  it("requests the exact full workspace date range", async () => {
+    const requested = renderPage();
+    await screen.findByRole("heading", { name: "Overview" });
+    expect(mockFetch).toHaveBeenCalledWith("weekly", { startDate: requested.startDate, endDate: requested.endDate });
+  });
+
+  it("rejects a response whose authoritative period does not match the request", async () => {
+    const requested = calendarWeekRange(locationDateKey(new Date().toISOString(), "America/Toronto"));
+    mockFetch.mockResolvedValueOnce({ ...report, period: { ...report.period, startDate: requested.startDate, endDate: "2099-12-31" } });
+    render(<MemoryRouter><PilotReportsPage /></MemoryRouter>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("different date range than requested");
+    expect(screen.queryByText("Harbour Burger")).not.toBeInTheDocument();
+  });
 
   it("mounts the consolidated workspace and preserves authoritative item availability", async () => {
     renderPage();

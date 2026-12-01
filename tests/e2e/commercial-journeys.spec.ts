@@ -3252,6 +3252,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByText("Sales trend")).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
@@ -3263,16 +3264,21 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     const notice = page.getByTestId("sales-unavailable");
     await expect(notice).toContainText("Data unavailable");
     await expect(notice).toContainText("No verified paid Clover orders are stored");
+    await expect(page.getByText("Total collected")).toBeVisible();
+    await expect(page.getByText("Unavailable").first()).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 
-  test(`Clover Owner Report partly verified period hides totals and offers Daily Close at ${viewport.width}px`, async ({ page }) => {
+  test(`Clover Owner Report partly verified period labels incomplete totals at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await cloverReportsWorld(page, { status: "partial", available: false, unavailableReason: "1 Clover order(s) in this period are excluded because they have a refund.", netItemSales: null, tax: null, tips: null, totalCollected: null, excludedOrderCount: 1, refundOrderCount: 1 });
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
     await expect(notice).toContainText("Partially verified data");
+    await expect(page.getByText("Total collected")).toBeVisible();
+    await expect(page.getByText("Unavailable").first()).toBeVisible();
+    await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 
