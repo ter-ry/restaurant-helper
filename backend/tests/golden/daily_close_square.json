@@ -1053,6 +1053,12 @@
       "costReadySalesAmount": 0.0,
       "estimatedFoodCostPercent": null,
       "totalMappedMenuSalesAmount": 0.0,
+      "unmappedNetSalesAfterRefundsAmount": 0.0,
+      "unmappedNetSalesAmount": 0.0,
+      "unmappedNetSalesPercentOfNet": 0.0,
+      "unmappedPartialRefundLineCount": 0,
+      "unmappedRefundStatus": "none",
+      "unmappedRefundedNetAmount": 0.0,
       "unmappedSalesAmount": 0.0
     },
     "exceptions": [
@@ -1087,6 +1093,7 @@
     },
     "period": {
       "endDate": "2026-08-30",
+      "priorCoverage": null,
       "priorEndDate": null,
       "priorStartDate": null,
       "startDate": "2026-08-30",
@@ -1103,6 +1110,15 @@
     "sales": {
       "byMenuItem": [],
       "cancelledOrderCount": 1,
+      "coverage": {
+        "confirmedZero": false,
+        "coveredDays": 1,
+        "missingDateCount": 0,
+        "missingDates": [],
+        "periodDays": 1,
+        "reason": null,
+        "status": "verified"
+      },
       "currency": "CAD",
       "discounts": 50.0,
       "grossItemSales": 1200.0,
@@ -4226,6 +4242,12 @@
       "costReadySalesAmount": 0.0,
       "estimatedFoodCostPercent": null,
       "totalMappedMenuSalesAmount": 0.0,
+      "unmappedNetSalesAfterRefundsAmount": 0.0,
+      "unmappedNetSalesAmount": 0.0,
+      "unmappedNetSalesPercentOfNet": 0.0,
+      "unmappedPartialRefundLineCount": 0,
+      "unmappedRefundStatus": "none",
+      "unmappedRefundedNetAmount": 0.0,
       "unmappedSalesAmount": 0.0
     },
     "exceptions": [
@@ -4260,6 +4282,15 @@
     },
     "period": {
       "endDate": "2026-08-30",
+      "priorCoverage": {
+        "confirmedZero": true,
+        "coveredDays": 7,
+        "missingDateCount": 0,
+        "missingDates": [],
+        "periodDays": 7,
+        "reason": null,
+        "status": "verified"
+      },
       "priorEndDate": "2026-08-23",
       "priorStartDate": "2026-08-17",
       "startDate": "2026-08-24",
@@ -4276,6 +4307,15 @@
     "sales": {
       "byMenuItem": [],
       "cancelledOrderCount": 1,
+      "coverage": {
+        "confirmedZero": false,
+        "coveredDays": 7,
+        "missingDateCount": 0,
+        "missingDates": [],
+        "periodDays": 7,
+        "reason": null,
+        "status": "verified"
+      },
       "currency": "CAD",
       "discounts": 50.0,
       "grossItemSales": 1200.0,

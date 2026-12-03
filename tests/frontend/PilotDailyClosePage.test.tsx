@@ -715,6 +715,7 @@ describe("PilotDailyClosePage", () => {
     await waitFor(() => expect(pilotApiMocks.updatePilotDailyClose).toHaveBeenCalledWith(12, { notes: "Updated note", reconciliation: { countedCash: null } }));
 
     fireEvent.click(screen.getByRole("button", { name: "Complete close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and complete" }));
     await waitFor(() => expect(pilotApiMocks.finalizePilotDailyClose).toHaveBeenCalledWith(12));
     expect(await screen.findByText("Completed daily close")).toBeVisible();
     expect(screen.getAllByText("Read only").length).toBeGreaterThan(0);
@@ -961,6 +962,7 @@ describe("PilotDailyClosePage", () => {
 
       fireEvent.change(await screen.findByLabelText("Counted cash"), { target: { value: "490" } });
       fireEvent.click(screen.getByRole("button", { name: "Complete close" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm and complete" }));
       await waitFor(() => expect(pilotApiMocks.updatePilotDailyClose).toHaveBeenCalledWith(31, { notes: "", reconciliation: { countedCash: 490 } }));
       await waitFor(() => expect(pilotApiMocks.finalizePilotDailyClose).toHaveBeenCalledWith(31));
     });

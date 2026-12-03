@@ -652,6 +652,7 @@ export interface PilotReportResponse {
     source?: string;
     status?: "available" | "partial" | "unavailable";
     available?: boolean;
+    coverage?: { status: "verified" | "partial" | "unavailable"; reason?: string | null; confirmedZero?: boolean; coveredDays?: number; periodDays?: number; missingDates?: string[]; missingDateCount?: number };
     unavailableReason?: string | null;
     includesToday?: boolean;
     grossItemSales: number | null;
@@ -672,7 +673,7 @@ export interface PilotReportResponse {
   };
   purchasing: Record<string, unknown>;
   inventory: Record<string, unknown>;
-  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
+  costing: { estimatedFoodCostPercent: number | null; costCoveragePercent: number | null; costReadySalesAmount: number | null; totalMappedMenuSalesAmount: number | null; unmappedSalesAmount?: number | null; unmappedNetSalesAmount?: number | null; unmappedRefundedNetAmount?: number | null; unmappedNetSalesAfterRefundsAmount?: number | null; unmappedRefundStatus?: "none" | "applied" | "partial_unallocated"; unmappedPartialRefundLineCount?: number; unmappedNetSalesPercentOfNet?: number | null; usageAvailable?: boolean; usageCost?: number | null; unavailableReason?: string | null };
   variance: Record<string, unknown>;
   usageVariance: { valid: boolean; message?: string | null; rows: Array<Record<string, any>> };
   changes: { sales?: Record<string, any> | null; orders?: Record<string, any> | null; purchaseSpend?: Record<string, any> | null; menuMovers: Array<Record<string, any>> } | null;
@@ -745,6 +746,8 @@ export interface PilotMenuCostingRecipe {
   ingredients: PilotMenuCostingRecipeIngredient[];
   totalCost: number | null;
   costPerYield: number | null;
+  totalCostExact?: number | null;
+  costPerYieldExact?: number | null;
   costAvailable: boolean;
   warnings: string[];
   createdByUserId: number | null;
@@ -766,6 +769,8 @@ export interface PilotMenuCostingMenuItem {
   notes: string;
   recipe: PilotMenuCostingRecipe | null;
   recipeCostPerYield: number | null;
+  recipeCostPerYieldExact?: number | null;
+  recipeCostPerYieldRounded?: number | null;
   grossProfit: number | null;
   foodCostPercent: number | null;
   grossMarginPercent: number | null;
@@ -846,6 +851,8 @@ export interface PilotDailyCloseSnapshot {
   /** Absent for Clover locations. */
   square?: Record<string, unknown>;
   readyToFinalize: boolean;
+  /** Backend verdict on whether the close may be completed (e.g. blocked while sales are unverified). */
+  completion?: { eligible: boolean; blockers: Array<{ code: string; message: string }> };
 }
 
 export interface CashReconciliation {
@@ -893,7 +900,25 @@ export interface CashReconciliation {
   shifts?: Array<{ id?: string; state?: string; openedAt?: string; closedAt?: string; expectedCash?: number | null; closedCash?: number | null }>;
 }
 
+export interface PilotDailyCloseCorrection {
+  id: number;
+  sequence: number;
+  createdAt: string | null;
+  actorUserId: number | null;
+  reason: string;
+  before: { countedCash?: number | null; notes?: string };
+  after: { countedCash?: number | null; notes?: string };
+}
+
+/** Same shape as the original snapshot, recomputed from corrected staff-entered fields. */
+export type PilotDailyCloseEffectiveSnapshot = PilotDailyCloseSnapshot & { corrected: true; notes?: string };
+
 export interface PilotDailyCloseResponse {
+  /** Present (with effectiveSnapshot) only after a completed close has been corrected. */
+  corrections?: PilotDailyCloseCorrection[];
+  effectiveSnapshot?: PilotDailyCloseEffectiveSnapshot | null;
+  /** True when a correction retry was recognised by its idempotency key. */
+  replayed?: boolean;
   session: PilotDailyCloseSession | null;
   snapshot: PilotDailyCloseSnapshot;
   usage: PilotDailyCloseSnapshot["usage"];
@@ -1094,6 +1119,17 @@ export async function updatePilotDailyClose(sessionId: number, payload: { notes:
 export async function finalizePilotDailyClose(sessionId: number) {
   return requestCsrfJson<PilotDailyCloseResponse>(`/api/pilot/daily-close/${sessionId}/finalize`, {
     method: "POST",
+  });
+}
+
+export async function correctPilotDailyClose(
+  sessionId: number,
+  payload: { reason: string; countedCash?: number | null; notes?: string; idempotencyKey: string },
+) {
+  return requestCsrfJson<PilotDailyCloseResponse>(`/api/pilot/daily-close/${sessionId}/corrections`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }
 
@@ -1480,6 +1516,17 @@ export async function updatePilotMenuCostingRecipe(recipeId: number, payload: Re
     headers: {
       "Content-Type": "application/json",
     },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function savePilotMenuCostingRecipe(recipeId: number | null, payload: Record<string, unknown>) {
+  const path = recipeId == null
+    ? "/api/pilot/menu-costing/recipes/save"
+    : `/api/pilot/menu-costing/recipes/${recipeId}/save`;
+  return requestCsrfJson<PilotMenuCostingRecipe>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }

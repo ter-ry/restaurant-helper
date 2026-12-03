@@ -465,7 +465,7 @@ def test_in_progress_or_failed_order_import_makes_sales_unavailable(app, monkeyp
         sq = SquareLocation(square_connection_id=connection.id, square_location_id="LOC-F", name="K", status="ACTIVE", raw_payload_json={})
         db.session.add(sq)
         db.session.flush()
-        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id))
+        db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id, mapped_at=datetime(2026, 1, 1, tzinfo=timezone.utc)))
         db.session.flush()
         job = SquareSyncJob(square_connection_id=connection.id, job_type="orders", status="completed", completed_at=datetime(2026, 8, 31, 12, 0, tzinfo=timezone.utc),
                             cursor_json={"startAt": "2026-08-30T04:00:00Z", "endAt": "2026-08-31T04:00:00Z", "locationIds": ["LOC-F"]})
@@ -493,7 +493,7 @@ def test_in_progress_or_failed_order_import_makes_sales_unavailable(app, monkeyp
         sq2 = SquareLocation(square_connection_id=connection.id, square_location_id="LOC-F2", name="K2", status="ACTIVE", raw_payload_json={})
         db.session.add(sq2)
         db.session.flush()
-        db.session.add(SquareLocationMapping(square_location_id=sq2.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id))
+        db.session.add(SquareLocationMapping(square_location_id=sq2.id, restaurant_location_id=location.id, mapped_by_user_id=owner.id, mapped_at=datetime(2026, 1, 1, tzinfo=timezone.utc)))
         db.session.flush()
         window = {"startAt": "2026-08-29T04:00:00Z", "endAt": "2026-08-30T04:00:00Z"}
         db.session.add(SquareSyncJob(square_connection_id=connection.id, job_type="orders", status="completed", completed_at=datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc), cursor_json={**window, "locationIds": ["LOC-F"]}))

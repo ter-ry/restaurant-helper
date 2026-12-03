@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Download, ExternalLink, Lock, RefreshCw, Save } from "lucide-react";
 import { ThemedDateTimeInput } from "../components/ThemedDateTimeInput";
 import { downloadDailyCloseCsv } from "../lib/dailyCloseExport";
 import { Link, useLocation } from "react-router-dom";
+import { DailyCloseCalendar, monthOf } from "./dailyClose/DailyCloseCalendar";
+import { DailyCloseCorrections, type CorrectionSubmit } from "./dailyClose/DailyCloseCorrections";
+import { DailyCloseFinalizeDialog } from "./dailyClose/DailyCloseFinalizeDialog";
 import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
 import { usePilotSession } from "./PilotSessionProvider";
 import { WorkspacePageHeader } from "./workspace/WorkspacePageHeader";
 import {
+  correctPilotDailyClose,
   fetchPilotDailyClose,
   finalizePilotDailyClose,
   openPilotDailyClose,
@@ -50,7 +54,7 @@ function exceptionAction(exception: string) {
 }
 
 export function PilotDailyClosePage() {
-  const { currentLocation, locations } = usePilotSession();
+  const { currentLocation, locations, membershipRole } = usePilotSession();
   const location = useLocation();
   const queryLocationId = Number(new URLSearchParams(location.search).get("locationId"));
   const queryBusinessDate = new URLSearchParams(location.search).get("businessDate")?.trim() || "";
@@ -66,6 +70,9 @@ export function PilotDailyClosePage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [countedCash, setCountedCash] = useState("");
+  const [confirmingFinalize, setConfirmingFinalize] = useState(false);
+  const [finalizeError, setFinalizeError] = useState<string | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState<string>(() => monthOf(queryBusinessDate || currentBusinessDate(currentLocation?.timezone)));
 
   const currentSession = data?.session ?? null;
   const snapshot = currentSession?.currentSnapshot ?? data?.snapshot ?? null;
@@ -92,6 +99,7 @@ export function PilotDailyClosePage() {
       setData(response);
       setNotes(response.session?.notes ?? "");
       setSelectedBusinessDate(response.businessDate);
+      setCalendarMonth(monthOf(response.businessDate));
       const savedCash = response.snapshot?.cashReconciliation?.countedCash ?? response.snapshot?.manualReconciliation?.countedCash;
       setCountedCash(savedCash == null ? "" : String(savedCash));
     } catch (err) {
@@ -155,11 +163,12 @@ export function PilotDailyClosePage() {
   };
 
   const finalizeClose = async () => {
-    if (!currentSession) {
+    if (!currentSession || saving !== null) {
       return;
     }
     setSaving("finalize");
     setError(null);
+    setFinalizeError(null);
     setMessage(null);
     try {
       const saved = await updatePilotDailyClose(currentSession.id, { notes, reconciliation: { countedCash: countedCash.trim() === "" ? null : Number(countedCash) } });
@@ -167,8 +176,12 @@ export function PilotDailyClosePage() {
       const response = await finalizePilotDailyClose(saved.session?.id ?? currentSession.id);
       setData(response);
       setNotes(response.session?.notes ?? notes);
+      setConfirmingFinalize(false);
+      setCalendarMonth(monthOf(response.businessDate));
+      setMessage("Daily close completed. The saved snapshot is now read-only.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not finalize the daily close.");
+      // Stay in the confirmation dialog so the failure is visible next to the retry action.
+      setFinalizeError(err instanceof Error ? err.message : "Could not finalize the daily close.");
     } finally {
       setSaving(null);
     }
@@ -219,6 +232,35 @@ export function PilotDailyClosePage() {
       ? "Recorded"
       : "No recorded entries";
 
+  const canCorrect = completed && (membershipRole === "owner" || membershipRole === "manager");
+  // Tracks which close is on screen so a slow correction/refresh for close A can never overwrite close B.
+  const shownCloseRef = useRef<number | null>(null);
+  shownCloseRef.current = currentSession?.id ?? null;
+  const submitCorrection = async (payload: CorrectionSubmit) => {
+    if (!currentSession) return;
+    const targetId = currentSession.id;
+    const stillShown = () => shownCloseRef.current === targetId;
+    const response = await correctPilotDailyClose(targetId, payload);
+    if (!stillShown()) return; // saved server-side; the operator already moved on
+    // The correction response is partial (no history/usage), so merge it, then re-fetch authoritative state.
+    setData((previous) => (previous && previous.session?.id === targetId ? { ...previous, ...response } : previous));
+    try {
+      const fresh = await fetchPilotDailyClose(currentSession.locationId, currentSession.businessDate);
+      if (stillShown()) setData(fresh);
+    } catch {
+      if (stillShown()) setMessage("Correction saved, but the page could not refresh. Press Refresh to see the latest figures.");
+    }
+  };
+  const blockers = snapshot?.completion?.blockers ?? [];
+  const finalizeBlocked = snapshot?.readyToFinalize === false || blockers.length > 0;
+  const finalizeSummary = {
+    locationName: selectedLocation?.name ?? data?.location?.name ?? "",
+    businessDate: data?.businessDate ? formatDate(data.businessDate) : "",
+    netSales: salesUnavailable ? "Unavailable (not verified)" : moneyOrUnavailable(sales.netSales),
+    countedCash: countedCashValue == null ? "Not entered" : formatMoney(countedCashValue),
+    overShort: cashDifference == null ? "Unavailable" : cashDifference === 0 ? "Balanced" : cashDifference > 0 ? `${formatMoney(cashDifference)} over` : `${formatMoney(Math.abs(cashDifference))} short`,
+    notes: notes.trim(),
+  };
   const openHistorySession = (sessionDate: string) => {
     setSelectedBusinessDate(sessionDate);
     void load(selectedLocationId ?? undefined, sessionDate);
@@ -247,7 +289,7 @@ export function PilotDailyClosePage() {
         metrics={[]}
       />
 
-      <Card className="p-3">
+      <Card className="compact-form p-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Location</p>
@@ -257,7 +299,7 @@ export function PilotDailyClosePage() {
             </p>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[28rem]">
+          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[24rem]">
             {locationOptions.length > 1 ? (
               <label className="block">
                 <span className="text-sm font-semibold text-ink">Workspace location</span>
@@ -302,7 +344,7 @@ export function PilotDailyClosePage() {
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           {currentSession && !completed ? (
             <>
-              <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={saving !== null} onClick={() => void finalizeClose()}>
+              <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={saving !== null || loading || finalizeBlocked} onClick={() => { setFinalizeError(null); setConfirmingFinalize(true); }}>
                 <Lock className="h-4 w-4" />
                 Complete close
               </button>
@@ -314,6 +356,11 @@ export function PilotDailyClosePage() {
             </button>
           ) : null}
           {completed ? <Badge tone="success"><Lock className="mr-1 h-3.5 w-3.5" /> Completed snapshot</Badge> : null}
+          {currentSession && !completed && finalizeBlocked ? (
+            <p className="text-sm text-amber-900" role="status" data-testid="finalize-blocked">
+              Cannot complete yet: {blockers.length ? blockers.map((b) => b.message).join(" ") : "Flowtally has not verified this day's figures."}
+            </p>
+          ) : null}
         </div>
       </Card>
 
@@ -570,6 +617,20 @@ export function PilotDailyClosePage() {
               </div>
 
 
+              {completed ? (
+                <DailyCloseCorrections
+                  key={currentSession.id}
+                  originalCountedCash={finiteOrNull(cashReconciliation.countedCash)}
+                  originalOverShort={finiteOrNull(cashReconciliation.overShort)}
+                  originalNotes={currentSession.notes ?? ""}
+                  expectedCash={expectedCash}
+                  corrections={data?.corrections ?? []}
+                  effective={data?.effectiveSnapshot ?? null}
+                  canCorrect={canCorrect}
+                  onSubmit={submitCorrection}
+                />
+              ) : null}
+
               <div className="rounded-3xl border border-line bg-slate-50 p-4">
                 <SectionHeader title="Additional context" description="Optional operational context for this close." />
                 <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
@@ -619,6 +680,21 @@ export function PilotDailyClosePage() {
           </Card>
 
           <Card className="workspace-card">
+            <SectionHeader title="Calendar" description="Pick a business date to open or review its close." />
+            <div className="mt-4">
+              <DailyCloseCalendar
+                month={calendarMonth}
+                sessions={history}
+                selectedDate={selectedBusinessDate}
+                today={currentBusinessDate(selectedLocation?.timezone ?? data?.location?.timezone)}
+                disabled={loading || saving !== null}
+                onMonthChange={setCalendarMonth}
+                onSelectDate={openHistorySession}
+              />
+            </div>
+          </Card>
+
+          <Card className="workspace-card">
             <SectionHeader title="History" description="Completed and draft closes for this location." />
             <div className="mt-4 space-y-3">
               {history.length ? (
@@ -652,6 +728,15 @@ export function PilotDailyClosePage() {
           </Card>
         </div>
       </div>
+      {confirmingFinalize ? (
+        <DailyCloseFinalizeDialog
+          summary={finalizeSummary}
+          busy={saving === "finalize"}
+          error={finalizeError}
+          onConfirm={() => void finalizeClose()}
+          onCancel={() => setConfirmingFinalize(false)}
+        />
+      ) : null}
     </div>
   );
 }

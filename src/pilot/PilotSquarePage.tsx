@@ -26,7 +26,6 @@ import {
 } from "./pilotApi";
 import { formatDate, formatDateTime, formatMoney, formatNumber, statusTone } from "./workspace/pilotWorkspaceUtils";
 import { locationDateKey } from "./workspace/timezone";
-import { PilotCloverConnection } from "./PilotCloverConnection";
 
 function resolvedCatalogMapping(candidate: { mapping?: { flowtallyEntityId?: string | null } | null; flowtallyEntityId?: string | null }) {
   return candidate.mapping ?? (candidate.flowtallyEntityId !== undefined ? candidate : null);
@@ -341,7 +340,7 @@ export function PilotSquarePage() {
 
   return (
     <div className="workspace-page">
-      <Card className="surface-panel workspace-card">
+      <Card className="surface-panel workspace-card compact-form">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-3xl">
             <p className="text-xs font-bold uppercase tracking-[0.24em] text-brand-700">Square</p>
@@ -413,8 +412,6 @@ export function PilotSquarePage() {
           </p>
         ) : null}
       </Card>
-
-      <PilotCloverConnection />
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[

@@ -181,7 +181,7 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
     from .models import InventoryItem, InventoryMovement, PurchaseInvoice, StockCountSession
     from .pilot_api import _inventory_summary, _reorder_suggestion_for_item, _status_for_item
     from .reporting import _business_date_for_location, _period_delta, _purchasing, _stock_variance
-    from .utils import serialize_inventory_movement
+    from .utils import serialize_inventory_movements
 
     organization_id = location.organization_id
     today = _business_date_for_location(location)
@@ -216,13 +216,15 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
             "menuMovers": [row for row in menu_rows if "quantityDelta" in row],
         }
 
+    current_coverage = {"status": "verified" if period["status"] == "available" else period["status"], "reason": period["reason"], "confirmedZero": False}
+    prior_coverage = None if prior is None else {"status": "verified" if prior["status"] == "available" else prior["status"], "reason": prior["reason"], "confirmedZero": False}
     return {
         "provider": "clover",
         "scope": {"organizationId": organization_id, "locationId": location.id, "locationName": location.name, "timezone": location.timezone},
-        "period": {"view": view, "startDate": start.isoformat(), "endDate": end.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None},
+        "period": {"view": view, "startDate": start.isoformat(), "endDate": end.isoformat(), "priorStartDate": prior_start.isoformat() if prior_start else None, "priorEndDate": prior_end.isoformat() if prior_end else None, "priorCoverage": prior_coverage},
         "sales": {
             "currency": "CAD", "source": SOURCE, "provider": "clover", "status": period["status"], "available": available, "unavailableReason": period["reason"],
-            "includesToday": period["includesToday"],
+            "includesToday": period["includesToday"], "coverage": current_coverage,
             # Clover does not give authoritative line gross / discount / refund amounts: unavailable, never zero.
             "grossItemSales": None, "discounts": None, "refunds": None, "cancelledOrderCount": None,
             "netItemSales": _dollars(period["net"]), "tax": _dollars(period["tax"]), "tips": _dollars(period["tips"]),
@@ -232,7 +234,7 @@ def build_clover_report(*, location, view: str, start: date, end: date, prior_st
             "byMenuItem": menu_rows, "byMenuItemUnavailableReason": menu_reason, "unmappedLines": [],
         },
         "purchasing": purchasing,
-        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": [serialize_inventory_movement(m) for m in InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all()]},
+        "inventory": {"summary": _inventory_summary(location.id), "statusCounts": {"inStock": statuses.count("In stock"), "lowStock": statuses.count("Low stock"), "reorderNow": statuses.count("Reorder now"), "outOfStock": statuses.count("Out of stock")}, "reorderNow": reorder, "recentMovements": serialize_inventory_movements(InventoryMovement.query.filter_by(organization_id=organization_id, location_id=location.id).order_by(InventoryMovement.created_at.desc()).limit(20).all())},
         "costing": {
             "costReadySalesAmount": None, "totalMappedMenuSalesAmount": None, "costCoveragePercent": None,
             "estimatedFoodCostPercent": usage["foodCostPercent"],

@@ -1801,9 +1801,10 @@ test("authenticated menu costing page loads live pricing data", async ({ page })
   await expect(page.locator("h1", { hasText: "Menu Costing" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Menu items" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Cheesy Toast").first()).toBeVisible();
-  await expect(page.getByText("Price $12.00").first()).toBeVisible();
-  await expect(page.getByText("Cost $2.00").first()).toBeVisible();
-  await expect(page.getByText("Food cost 16.7%").first()).toBeVisible();
+  const menuRow = page.getByRole("row", { name: /Cheesy Toast/ }).first();
+  await expect(menuRow.getByRole("cell", { name: "Price $12.00" })).toBeVisible();
+  await expect(menuRow.getByRole("cell", { name: "Cost $2.00" })).toBeVisible();
+  await expect(menuRow.getByRole("cell", { name: "Food cost 16.7%" })).toBeVisible();
 });
 
 test("operational access is denied before activation", async ({ page }) => {
@@ -2380,6 +2381,7 @@ test("Square reconciliation is automatic for daily close and keeps the completed
   await page.getByPlaceholder("Add context for unusual sales, waste, or count discrepancies.").fill("Square sales refreshed automatically before finalize.");
   await page.getByRole("button", { name: "Save notes" }).click();
   await page.getByRole("button", { name: "Complete close" }).click();
+  await page.getByRole("button", { name: "Confirm and complete" }).click();
   await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
   await expect(page.getByText("Read only").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Sync sales" })).toHaveCount(0);
@@ -3231,7 +3233,12 @@ async function cloverReportsWorld(page: Page, sales: Record<string, unknown>, ex
     costing: { estimatedFoodCostPercent: 11.11, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null },
     usageVariance: { valid: false, message: "Physical usage variance is not available for Clover locations yet.", rows: [] }, ...extra,
   };
-  await page.route("**/api/pilot/reports**", (route) => jsonResponse(route, report));
+  await page.route("**/api/pilot/reports**", (route) => {
+    const requested = new URL(route.request().url());
+    const startDate = requested.searchParams.get("startDate") ?? report.period.startDate;
+    const endDate = requested.searchParams.get("endDate") ?? report.period.endDate;
+    return jsonResponse(route, { ...report, period: { ...report.period, view: "weekly", startDate, endDate } });
+  });
   return report;
 }
 
@@ -3244,7 +3251,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
-    await expect(page.getByText("Physical usage variance is not available for Clover locations yet.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByText("Sales trend")).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
@@ -3254,20 +3262,23 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await cloverReportsWorld(page, { status: "unavailable", available: false, unavailableReason: "No verified paid Clover orders are stored for this period. Fetch recent orders in Clover settings if sales are expected.", netItemSales: null, tax: null, tips: null, totalCollected: null, orderCount: 0, unitsSold: null, byMenuItem: [] }, { costing: { estimatedFoodCostPercent: null, costCoveragePercent: null, costReadySalesAmount: null, totalMappedMenuSalesAmount: null } });
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("Clover sales are unavailable");
+    await expect(notice).toContainText("Data unavailable");
     await expect(notice).toContainText("No verified paid Clover orders are stored");
+    await expect(page.getByText("Total collected")).toBeVisible();
+    await expect(page.getByText("Unavailable").first()).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 
-  test(`Clover Owner Report partly verified period hides totals and offers Daily Close at ${viewport.width}px`, async ({ page }) => {
+  test(`Clover Owner Report partly verified period labels incomplete totals at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await cloverReportsWorld(page, { status: "partial", available: false, unavailableReason: "1 Clover order(s) in this period are excluded because they have a refund.", netItemSales: null, tax: null, tips: null, totalCollected: null, excludedOrderCount: 1, refundOrderCount: 1 });
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     const notice = page.getByTestId("sales-unavailable");
-    await expect(notice).toContainText("only partly verified");
-    await expect(notice).toContainText("Verified orders only (4): net item sales $36.00");
-    await expect(notice.getByRole("link", { name: "Use Daily Close" })).toBeVisible();
+    await expect(notice).toContainText("Partially verified data");
+    await expect(page.getByText("Total collected")).toBeVisible();
+    await expect(page.getByText("Unavailable").first()).toBeVisible();
+    await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
 

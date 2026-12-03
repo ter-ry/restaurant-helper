@@ -252,6 +252,8 @@ def test_weekly_report_compares_with_the_prior_window_from_clover_orders(cafe, c
     _seed_day(org, location, connection)
     body = _report(client, view="weekly", startDate=DAY, endDate=DAY).get_json()
     assert (body["period"]["priorStartDate"], body["period"]["priorEndDate"]) == ("2026-08-29", "2026-08-29")
+    assert body["sales"]["coverage"]["status"] == "verified"
+    assert body["period"]["priorCoverage"]["status"] == "verified"
     # Prior day: 7777 collected + 50 tip = 78.27.  Current 42.18.  Delta -36.09 = -46.11%.
     sales = body["changes"]["sales"]
     assert (sales["current"], sales["prior"], sales["delta"]) == (42.18, 78.27, -36.09)
