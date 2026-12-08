@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage } from "../../src/pilot/PilotMenuCostingPage";
+import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage, roundHalfEven } from "../../src/pilot/PilotMenuCostingPage";
 
 const mockApi = vi.hoisted(() => ({
   fetchPilotMenuCosting: vi.fn(),
@@ -38,6 +38,14 @@ vi.mock("../../src/pilot/pilotApi", async () => {
 });
 
 describe("PilotMenuCostingPage", () => {
+  it("rounds half-even at unit-cost and currency precision like the server", () => {
+    // Latest-purchase fallback: 1.01 / 4000 = 0.0002525 -> 0.000252 (half-even), x 10000 = $2.52 (half-up would give $2.53).
+    expect(roundHalfEven(1.01 / 4000, 6)).toBe(0.000252);
+    expect(roundHalfEven(roundHalfEven(1.01 / 4000, 6) * 10000, 2)).toBe(2.52);
+    expect(roundHalfEven(0.105, 2)).toBe(0.1);
+    expect(roundHalfEven(0.115, 2)).toBe(0.12);
+  });
+
   it("preserves supported recipe quantity precision without trailing zeros", () => {
     expect([0.25, 0.125, 0.025, 0.001, 1, 4].map(formatMenuCostingQuantity)).toEqual(["0.25", "0.125", "0.025", "0.001", "1", "4"]);
   });

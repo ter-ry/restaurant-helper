@@ -177,6 +177,16 @@ export function formatMenuCostingUnitCost(value: number | null | undefined) {
   }).format(Number(value));
 }
 
+// Decimal ROUND_HALF_EVEN, as the server uses for unit costs (6dp) and currency (2dp), so previews match saved figures.
+export function roundHalfEven(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  const scaled = value * factor;
+  const floor = Math.floor(scaled);
+  const rounded = Math.abs(scaled - floor - 0.5) < 1e-7 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+  return rounded / factor;
+}
+const roundCentsHalfEven = (value: number) => roundHalfEven(value, 2);
+
 const blankRecipeDraft = (): RecipeDraft => ({
   id: null,
   name: "",
@@ -514,15 +524,7 @@ export function PilotMenuCostingPage() {
       : Number(item.latestPurchasePrice ?? 0) > 0 && Number(item.lastPurchaseConversionFactor ?? 0) > 0
         ? Number(item.latestPurchasePrice) / Number(item.lastPurchaseConversionFactor)
         : null;
-    return unitCost == null ? null : Math.round(unitCost * 1e6) / 1e6 * quantity;
-  };
-  // Currency rounding matches the server (Decimal half-even to cents) so the preview never disagrees with the saved figure.
-  const roundCentsHalfEven = (value: number) => {
-    const scaled = value * 100;
-    const floor = Math.floor(scaled);
-    const diff = scaled - floor;
-    const rounded = Math.abs(diff - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
-    return rounded / 100;
+    return unitCost == null ? null : roundHalfEven(unitCost, 6) * quantity;
   };
   const draftYield = Number(recipeDraft.yieldQuantity);
   const draftLineCosts = ingredientRows.map(draftLineCost);
