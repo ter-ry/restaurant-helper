@@ -668,6 +668,16 @@ describe("PilotMenuCostingPage", () => {
     expect(footer).toHaveTextContent("Cost unavailable (1 ingredient need cost review)");
     expect(footer).not.toHaveTextContent("$0.00");
 
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "0" } });
+    expect(footer).toHaveTextContent("Cost unavailable (1 ingredient need cost review)");
+    expect(footer).not.toHaveTextContent("$0.00");
+
+    // Exact half-cent totals round half-even like the server: 3.5 $/kg * 0.03 kg = 0.105 -> $0.10 (not $0.11).
+    fireEvent.change(screen.getByLabelText("Yield quantity"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "0.03" } });
+    expect(footer).toHaveTextContent("$0.10");
+    expect(footer).not.toHaveTextContent("$0.11");
+
     fireEvent.click(screen.getByRole("button", { name: "Remove ingredient 1" }));
     expect(footer).toHaveTextContent("Cost unavailable (add an ingredient)");
     expect(mockApi.savePilotMenuCostingRecipe).not.toHaveBeenCalled();

@@ -507,19 +507,28 @@ export function PilotMenuCostingPage() {
   const draftLineCost = (row: IngredientRowDraft): number | null => {
     const item = inventoryItems.find((candidate) => candidate.id === row.inventoryItemId);
     const quantity = Number(row.quantityRequired);
-    if (!item || !item.active || row.quantityRequired.trim() === "" || !Number.isFinite(quantity) || quantity < 0) return null;
+    if (!item || !item.active || row.quantityRequired.trim() === "" || !Number.isFinite(quantity) || quantity <= 0) return null;
     if (item.stockUnit.trim().toLowerCase() !== row.unit.trim().toLowerCase()) return null;
     const unitCost = Number(item.averageUnitCost ?? 0) > 0
       ? Number(item.averageUnitCost)
       : Number(item.latestPurchasePrice ?? 0) > 0 && Number(item.lastPurchaseConversionFactor ?? 0) > 0
         ? Number(item.latestPurchasePrice) / Number(item.lastPurchaseConversionFactor)
         : null;
-    return unitCost == null ? null : unitCost * quantity;
+    return unitCost == null ? null : Math.round(unitCost * 1e6) / 1e6 * quantity;
+  };
+  // Currency rounding matches the server (Decimal half-even to cents) so the preview never disagrees with the saved figure.
+  const roundCentsHalfEven = (value: number) => {
+    const scaled = value * 100;
+    const floor = Math.floor(scaled);
+    const diff = scaled - floor;
+    const rounded = Math.abs(diff - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+    return rounded / 100;
   };
   const draftYield = Number(recipeDraft.yieldQuantity);
   const draftLineCosts = ingredientRows.map(draftLineCost);
   const draftTotal = ingredientRows.length > 0 && draftLineCosts.every((cost) => cost != null) ? draftLineCosts.reduce<number>((sum, cost) => sum + (cost as number), 0) : null;
-  const draftPerYield = draftTotal != null && recipeDraft.yieldQuantity.trim() !== "" && Number.isFinite(draftYield) && draftYield > 0 ? draftTotal / draftYield : null;
+  const draftTotalRounded = draftTotal == null ? null : roundCentsHalfEven(draftTotal);
+  const draftPerYield = draftTotal != null && recipeDraft.yieldQuantity.trim() !== "" && Number.isFinite(draftYield) && draftYield > 0 ? roundCentsHalfEven(draftTotal / draftYield) : null;
   const draftUnavailableCount = draftLineCosts.filter((cost) => cost == null).length;
   const draftChanged = recipeDirty || ingredientDirty;
 
@@ -840,7 +849,7 @@ export function PilotMenuCostingPage() {
                 {ingredientRows.length ? ingredientRows.map((row, index) => {
                   const item = inventoryItems.find((candidate) => candidate.id === row.inventoryItemId);
                   const selectableInventoryItems = activeInventoryItems.concat(item && !item.active ? [item] : []);
-                  const lineCost = draftLineCosts[index];
+                  const lineCost = draftLineCosts[index] == null ? null : roundCentsHalfEven(draftLineCosts[index] as number);
                   return <div key={row.key} className="grid items-end gap-2 rounded-xl border border-line bg-white p-2 sm:grid-cols-[minmax(0,2fr)_6rem_6rem_7rem_auto]">
                     <SearchableAutocomplete label="Inventory item" value={row.inventoryItemId} options={selectableInventoryItems.map((candidate) => ({ id: candidate.id, label: candidate.name, detail: `${candidate.stockUnit}${candidate.active ? "" : " · inactive"} · ${candidate.active ? formatMenuCostingUnitCost(candidate.averageUnitCost) : "Cost unavailable"}` }))} onChange={(value) => { const next = selectableInventoryItems.find((candidate) => candidate.id === value); updateIngredientRow(index, { inventoryItemId: value, unit: next?.stockUnit ?? row.unit }); }} placeholder="Search inventory" disabled={savingRecipe} />
                     <label><span className="sr-only">Quantity</span><input className="input w-full" aria-label={`Quantity for ingredient ${index + 1}`} type="text" inputMode="decimal" value={row.quantityRequired} disabled={savingRecipe} onChange={(event) => updateIngredientRow(index, { quantityRequired: event.target.value })} /></label>
@@ -870,9 +879,9 @@ export function PilotMenuCostingPage() {
                 <div className="sticky bottom-0 -mx-3 -mb-3 mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-3 py-3 sm:-mx-4 sm:-mb-4 sm:px-4" data-testid="recipe-save-footer">
                   <div className="min-w-0 text-sm text-slate-700" aria-live="polite">
                     <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-muted">{draftChanged ? "Draft preview, not saved" : "Recipe cost"}</span>
-                    {draftTotal == null
+                    {draftTotalRounded == null
                       ? <span>Cost unavailable{draftUnavailableCount > 0 ? ` (${draftUnavailableCount} ingredient${draftUnavailableCount === 1 ? "" : "s"} need cost review)` : ingredientRows.length === 0 ? " (add an ingredient)" : ""}</span>
-                      : <span>Total <strong>{formatCost(draftTotal)}</strong>{draftPerYield == null ? <span> · per yield unavailable (check yield)</span> : <span> · Per yield <strong>{formatCost(draftPerYield)}</strong></span>}</span>}
+                      : <span>Total <strong>{formatCost(draftTotalRounded)}</strong>{draftPerYield == null ? <span> · per yield unavailable (check yield)</span> : <span> · Per yield <strong>{formatCost(draftPerYield)}</strong></span>}</span>}
                   </div>
                   <Button icon={<Plus className="h-4 w-4" />} onClick={() => void saveRecipe()} type="button" disabled={savingRecipe}>
                     {savingRecipe ? "Saving…" : recipeDraft.id ? "Update recipe" : "Create recipe"}
