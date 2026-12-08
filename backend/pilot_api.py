@@ -29,6 +29,7 @@ from .verified_free_cost import (
     verification_fingerprint,
     zero_cost_transfer_decision,
 )
+from .pos_provider import active_providers
 from .models import (
     AuditEvent,
     DailyCloseSession,
@@ -1385,6 +1386,37 @@ def dashboard():
             "exceptions": [],
         }
     return jsonify(snapshot), 200
+
+
+@bp.get("/api/pilot/pos/location-status")
+@login_required
+def pos_location_status():
+    """Authoritative per-location POS provider state (read-only; minimum necessary fields).
+
+    Scoped to the caller's current organization and a location of that organization. Returns provider
+    names only: no merchant ids, tokens or mapping counts. ``status`` is ``conflict`` when more than one
+    provider is active (workspaces stay blocked until an owner removes a mapping elsewhere).
+    """
+    context = _require_context()
+    if context is None:
+        return json_error("No pilot location is available for the current account.", 404)
+    organization, membership, locations, current = context
+    permission_error = _require_role(membership, "operational.read")
+    if permission_error is not None:
+        return permission_error
+    raw_location_id = request.args.get("locationId")
+    if raw_location_id in (None, ""):
+        location = current
+    else:
+        try:
+            location = _check_location_access(int(raw_location_id), locations)
+        except ValueError:
+            return json_error("locationId must be a number.", 400)
+        if location is None:
+            return json_error("Location not found.", 404)
+    providers = [provider.value for provider in active_providers(location.id, organization.id)]
+    status = "conflict" if len(providers) > 1 else providers[0] if providers else "unconnected"
+    return jsonify({"locationId": location.id, "activeProviders": providers, "status": status, "canManage": membership.role == "owner"}), 200
 
 
 @bp.get("/api/pilot/reports")
