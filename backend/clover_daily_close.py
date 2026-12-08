@@ -19,6 +19,7 @@ from typing import Any
 
 from .clover_sales import CloverDaySales, clover_sales_for_day
 from .clover_usage import clover_usage_for_day
+from .daily_close_units import reconciliation_unit_fields
 from .models import CloverConnection, CloverLocationMapping, InventoryMovement, InventoryWasteEvent
 from .pos import POS_SALE_SOURCE_TYPES
 
@@ -161,7 +162,7 @@ def _usage_report(location, business_date: date, start_at: datetime, end_at: dat
     return usage, cu
 
 
-def _movement_reconciliation(organization_id: int, location_id: int, start_at: datetime, end_at: datetime) -> dict[str, float]:
+def _movement_reconciliation(organization_id: int, location_id: int, start_at: datetime, end_at: datetime) -> dict[str, Any]:
     waste = InventoryWasteEvent.query.filter(
         InventoryWasteEvent.organization_id == organization_id,
         InventoryWasteEvent.location_id == location_id,
@@ -177,10 +178,12 @@ def _movement_reconciliation(organization_id: int, location_id: int, start_at: d
     # Same exclusions as the Square path: POS consumption, receipts and count corrections are not "other adjustments".
     explained = {"inventory waste", "invoice receipt", "stock count reconciliation"} | POS_SALE_SOURCE_TYPES
     return {
-        "recordedWasteQuantity": float(sum((Decimal(str(e.quantity or 0)) for e in waste), Decimal("0"))),
         "recordedWasteCost": float(sum((Decimal(str(e.total_cost or 0)) for e in waste), Decimal("0")).quantize(CENT)),
-        "otherAdjustmentQuantity": float(sum((Decimal(str(m.quantity_delta or 0)) for m in movements if m.source_type not in explained), Decimal("0"))),
-        "physicalCountCorrectionQuantity": float(sum((Decimal(str(m.quantity_delta or 0)) for m in movements if m.source_type == "stock count reconciliation"), Decimal("0"))),
+        **reconciliation_unit_fields(
+            [(e.quantity, e.unit) for e in waste],
+            [(m.quantity_delta, m.unit) for m in movements if m.source_type not in explained],
+            [(m.quantity_delta, m.unit) for m in movements if m.source_type == "stock count reconciliation"],
+        ),
     }
 
 

@@ -24,6 +24,7 @@ from .square_integration import (
     sync_square_orders_for_range,
 )
 from .clover_daily_close import build_clover_snapshot
+from .daily_close_units import mark_legacy_unitless, reconciliation_unit_fields
 from .negative_stock import negative_stock_attention_item, negative_stock_summary
 from .pos import POS_SALE_SOURCE_TYPES, PosProvider
 from .policy import membership_has_permission
@@ -631,7 +632,6 @@ def _build_daily_close_snapshot(organization, location: RestaurantLocation, busi
         InventoryWasteEvent.occurred_at >= start_at,
         InventoryWasteEvent.occurred_at <= end_at,
     ).all()
-    waste_quantity = sum((Decimal(str(event.quantity or 0)) for event in waste_events), start=Decimal("0"))
     waste_cost = sum((Decimal(str(event.total_cost or 0)) for event in waste_events), start=Decimal("0"))
     movements = InventoryMovement.query.filter(
         InventoryMovement.organization_id == organization.id,
@@ -639,13 +639,11 @@ def _build_daily_close_snapshot(organization, location: RestaurantLocation, busi
         InventoryMovement.created_at >= start_at,
         InventoryMovement.created_at <= end_at,
     ).all()
-    other_adjustment_quantity = sum(
-        (Decimal(str(movement.quantity_delta or 0)) for movement in movements if movement.source_type not in {"inventory waste", "invoice receipt", "stock count reconciliation"} | POS_SALE_SOURCE_TYPES),
-        start=Decimal("0"),
-    )
-    physical_count_correction = sum(
-        (Decimal(str(movement.quantity_delta or 0)) for movement in movements if movement.source_type == "stock count reconciliation"),
-        start=Decimal("0"),
+    explained_sources = {"inventory waste", "invoice receipt", "stock count reconciliation"} | POS_SALE_SOURCE_TYPES
+    reconciliation_units = reconciliation_unit_fields(
+        [(event.quantity, event.unit) for event in waste_events],
+        [(m.quantity_delta, m.unit) for m in movements if m.source_type not in explained_sources],
+        [(m.quantity_delta, m.unit) for m in movements if m.source_type == "stock count reconciliation"],
     )
     variance_value = 0.0
     for row in usage.get("ingredientUsage", []):
@@ -685,10 +683,8 @@ def _build_daily_close_snapshot(organization, location: RestaurantLocation, busi
         },
         "reconciliation": {
             "theoreticalPosUsage": theoretical_usage,
-            "recordedWasteQuantity": float(waste_quantity),
             "recordedWasteCost": float(waste_cost.quantize(Decimal("0.01"))),
-            "otherAdjustmentQuantity": float(other_adjustment_quantity),
-            "physicalCountCorrectionQuantity": float(physical_count_correction),
+            **reconciliation_units,
             "unexplainedVarianceQuantity": discrepancy,
         },
         "square": summary,
@@ -779,7 +775,7 @@ def _stored_session_snapshot(session_record: DailyCloseSession, snapshot: dict[s
     if session_record.status != "COMPLETED":
         return snapshot, usage, exceptions
     return (
-        dict(session_record.summary_snapshot_json or snapshot),
+        mark_legacy_unitless(dict(session_record.summary_snapshot_json or snapshot)),
         dict(session_record.usage_snapshot_json or usage),
         list(session_record.exceptions_snapshot_json or exceptions),
     )
@@ -787,6 +783,9 @@ def _stored_session_snapshot(session_record: DailyCloseSession, snapshot: dict[s
 
 def _serialize_session_with_snapshot(session_record: DailyCloseSession, snapshot: dict[str, Any]) -> dict[str, Any]:
     payload = serialize_daily_close_session(session_record)
+    if session_record.status == "COMPLETED":
+        snapshot = mark_legacy_unitless(snapshot)
+        payload["summarySnapshot"] = mark_legacy_unitless(payload.get("summarySnapshot") or {})
     payload["currentSnapshot"] = snapshot
     return payload
 
