@@ -5,15 +5,17 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
 import { PilotCloverConnection } from "./PilotCloverConnection";
+import { PosConflictRecovery } from "./pos/PosConflictRecovery";
 import { PilotSquarePage } from "./PilotSquarePage";
 import { usePilotSession } from "./PilotSessionProvider";
 import { usePosProvider, type PosProviderResolution } from "./pos/posProvider";
 
-type PosContext = { resolution: PosProviderResolution };
+type PosContext = { resolution: PosProviderResolution; reload: () => void };
 
 function usePosResolution() {
   return useOutletContext<PosContext>().resolution;
 }
+
 
 /** Resolves the active POS provider once for the selected location, then renders the matching child route. */
 export function PilotPosLayout() {
@@ -46,15 +48,15 @@ export function PilotPosLayout() {
       </Card>
     );
   }
-  return <Outlet context={{ resolution: state.resolution } satisfies PosContext} />;
+  return <Outlet context={{ resolution: state.resolution, reload: state.reload } satisfies PosContext} />;
 }
 
 const cardLink = "inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-ink bg-ink px-4 py-2 text-sm font-semibold text-white shadow-soft transition";
 
 /** /app/pos: forwards to the provider workspace, or shows onboarding / conflict. */
 export function PilotPosEntry() {
-  const resolution = usePosResolution();
-  const { currentLocation } = usePilotSession();
+  const { resolution, reload } = useOutletContext<PosContext>();
+  const { currentLocation, organization, membershipRole } = usePilotSession();
   const routerLocation = useLocation();
   const carry = `${routerLocation.search}${routerLocation.hash}`;
 
@@ -92,7 +94,9 @@ export function PilotPosEntry() {
         <div role="alert" className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Conflicting point-of-sale setup</p>
           <p className="mt-1">Both Square and Clover are connected and mapped to {name}. A location can use only one point-of-sale provider, so Flowtally is not showing either workspace. Nothing was disconnected or changed.</p>
-          <p className="mt-2">Ask the account owner to disconnect the provider this location no longer uses, then reload this page.</p>
+          {organization && currentLocation ? (
+            <PosConflictRecovery organizationId={organization.id} locationId={currentLocation.id} locationName={name} isOwner={membershipRole === "owner"} onResolved={reload} />
+          ) : null}
         </div>
       </Card>
     );

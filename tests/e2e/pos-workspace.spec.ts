@@ -15,6 +15,7 @@ type World = {
   cloverConnected: boolean;
   cloverMappedLocations: number[];
   failSquareStatus: boolean;
+  failUnmap?: boolean;
   modules: string[];
   squareRequests: number;
   mutations: string[];
@@ -67,6 +68,11 @@ async function install(page: Page, world: World) {
     if (pathname === "/api/integrations/clover/status") {
       if (!world.cloverEnabled) return json(route, { enabled: false, connection: null });
       return json(route, { enabled: true, catalogEnabled: true, mappingEnabled: true, connection: { environment: "sandbox", region: "north_america", merchantName: "Sandbox Cafe", status: world.cloverConnected ? "connected" : "disconnected" } });
+    }
+    if (pathname === "/api/integrations/clover/location-mapping" && method === "DELETE") {
+      if (world.failUnmap) { world.failUnmap = false; return json(route, { error: "Server unavailable" }, 500); }
+      world.cloverMappedLocations = world.cloverMappedLocations.filter((id) => id !== current.id);
+      return json(route, { ok: true });
     }
     if (pathname === "/api/integrations/clover/mappings") {
       const mapped = world.cloverMappedLocations.includes(current.id);
@@ -137,6 +143,27 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Location mapping" })).toHaveCount(0);
       await expect(page.getByText("Clover sandbox", { exact: true })).toHaveCount(0);
       expect(world.mutations).toEqual([]);
+      await expectNoOverflow(page);
+    });
+
+    test("owner resolves a conflict by explicitly unmapping Clover (cancel, failure, retry, re-resolve)", async ({ page }) => {
+      const world = newWorld({ squareConnected: true, squareMappedLocations: [7], cloverConnected: true, cloverMappedLocations: [7], failUnmap: true });
+      await install(page, world);
+      await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Unmap Clover from Queen St Cafe" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("cannot be undone");
+      await expectNoOverflow(page);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      expect(world.mutations).toEqual([]);
+      await page.getByRole("button", { name: "Unmap Clover from Queen St Cafe" }).click();
+      await page.getByRole("button", { name: "Unmap Clover", exact: true }).click();
+      await expect(page.getByText(/Clover was not unmapped\./)).toBeVisible();
+      expect(world.cloverMappedLocations).toEqual([7]);
+      await page.getByRole("button", { name: "Retry unmap" }).click();
+      await expect(page).toHaveURL(/\/app\/pos\/square$/);
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
+      expect(world.mutations).toEqual(["DELETE /api/integrations/clover/location-mapping", "DELETE /api/integrations/clover/location-mapping"]);
       await expectNoOverflow(page);
     });
 
