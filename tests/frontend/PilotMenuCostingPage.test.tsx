@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage } from "../../src/pilot/PilotMenuCostingPage";
+import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage, roundHalfEven, draftUnitCost } from "../../src/pilot/PilotMenuCostingPage";
 
 const mockApi = vi.hoisted(() => ({
   fetchPilotMenuCosting: vi.fn(),
@@ -38,6 +38,20 @@ vi.mock("../../src/pilot/pilotApi", async () => {
 });
 
 describe("PilotMenuCostingPage", () => {
+  it("rounds half-even at unit-cost and currency precision like the server", () => {
+    // Latest-purchase fallback: 1.01 / 4000 = 0.0002525 -> 0.000252 (half-even), x 10000 = $2.52 (half-up would give $2.53).
+    expect(roundHalfEven(1.01 / 4000, 6)).toBe(0.000252);
+    expect(roundHalfEven(roundHalfEven(1.01 / 4000, 6) * 10000, 2)).toBe(2.52);
+    expect(roundHalfEven(0.105, 2)).toBe(0.1);
+    expect(roundHalfEven(0.115, 2)).toBe(0.12);
+  });
+
+  it("treats a latest-purchase fallback that rounds to zero as unavailable, like the server", () => {
+    expect(draftUnitCost({ averageUnitCost: 0, latestPurchasePrice: 0.01, lastPurchaseConversionFactor: 40000 })).toBeNull();
+    expect(draftUnitCost({ averageUnitCost: undefined, latestPurchasePrice: 1.01, lastPurchaseConversionFactor: 4000 })).toBe(0.000252);
+    expect(draftUnitCost({ averageUnitCost: 3.5, latestPurchasePrice: 0, lastPurchaseConversionFactor: 0 })).toBe(3.5);
+  });
+
   it("preserves supported recipe quantity precision without trailing zeros", () => {
     expect([0.25, 0.125, 0.025, 0.001, 1, 4].map(formatMenuCostingQuantity)).toEqual(["0.25", "0.125", "0.025", "0.001", "1", "4"]);
   });
@@ -392,7 +406,7 @@ describe("PilotMenuCostingPage", () => {
     fireEvent.blur(inventory);
     expect(inventory).toHaveValue("Che");
 
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose an inventory item for each ingredient");
     expect(mockApi.savePilotMenuCostingRecipe).not.toHaveBeenCalled();
   });
@@ -442,7 +456,7 @@ describe("PilotMenuCostingPage", () => {
     expect(remaining).toHaveLength(2);
     expect(remaining[1]).toHaveValue("Legacy Spice");
 
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
     await waitFor(() => expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledWith(1, expect.objectContaining({
       ingredients: expect.arrayContaining([expect.objectContaining({ inventoryItemId: 102 })]),
     })));
@@ -545,7 +559,7 @@ describe("PilotMenuCostingPage", () => {
 
     fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "3" } });
     mockApi.fetchPilotMenuCosting.mockResolvedValue({ ...updated, recipes: [savedRecipe] });
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
     await waitFor(() => expect(screen.getByText("Recipe Changed locally saved.")).toBeVisible());
     expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledWith(1, expect.objectContaining({ ingredients: expect.any(Array) }));
     expect(screen.getByDisplayValue("Changed locally")).toBeVisible();
@@ -566,8 +580,8 @@ describe("PilotMenuCostingPage", () => {
     mockApi.savePilotMenuCostingRecipe.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
     mockApi.fetchPilotMenuCosting.mockResolvedValue({ ...server, recipes: [savedRecipe] });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
-    expect(await screen.findByRole("button", { name: "Saving recipe…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
+    expect(await screen.findByRole("button", { name: "Saving…" })).toBeDisabled();
     expect(screen.getByLabelText("Quantity for ingredient 1")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add ingredient" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove ingredient 1" })).toBeDisabled();
@@ -590,7 +604,7 @@ describe("PilotMenuCostingPage", () => {
     let resolveSave: (recipe: typeof savedRecipe) => void = () => undefined;
     mockApi.savePilotMenuCostingRecipe.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
     const inventory = screen.getByRole("combobox", { name: "Inventory item" });
     expect(inventory).toBeDisabled();
 
@@ -610,7 +624,7 @@ describe("PilotMenuCostingPage", () => {
     expect(await screen.findByRole("heading", { name: "Edit recipe" })).toBeVisible();
     fireEvent.change(screen.getAllByLabelText("Name")[0], { target: { value: "Recipe renamed" } });
     mockApi.savePilotMenuCostingRecipe.mockRejectedValue(new Error("Recipe save failed"));
-    fireEvent.click(screen.getByRole("button", { name: "Save recipe and ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update recipe" }));
     await waitFor(() => expect(screen.getByText("Recipe save failed")).toBeVisible());
     expect(screen.getByDisplayValue("Recipe renamed")).toBeVisible();
   });
@@ -630,5 +644,76 @@ describe("PilotMenuCostingPage", () => {
     expect(alert).toHaveTextContent("Menu item save failed");
     expect(within(dialog).getByRole("button", { name: "Create menu item" })).toBeEnabled();
     expect(mockApi.createPilotMenuCostingMenuItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers one Update recipe action in the footer and one Add ingredient action", async () => {
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.click(screen.getAllByText("Cheesy Toast").at(0)!);
+    await screen.findByRole("heading", { name: "Edit recipe" });
+    expect(screen.getAllByRole("button", { name: "Update recipe" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Save recipe and ingredients" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add ingredient" })).toHaveLength(1);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "New recipe" })).toBeNull();
+    expect(within(screen.getByTestId("recipe-save-footer")).getByRole("button", { name: "Update recipe" })).toBeVisible();
+  });
+
+  it("recalculates a labelled draft total from local edits without any request, and reverts when removed", async () => {
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.click(screen.getAllByText("Cheesy Toast").at(0)!);
+    await screen.findByRole("heading", { name: "Edit recipe" });
+    const footer = screen.getByTestId("recipe-save-footer");
+    expect(footer).toHaveTextContent("Recipe cost");
+    expect(footer).toHaveTextContent("$7.00");
+
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "3" } });
+    expect(footer).toHaveTextContent("Draft preview, not saved");
+    expect(footer).toHaveTextContent("$10.50");
+    expect(footer).toHaveTextContent("$5.25");
+
+    fireEvent.change(screen.getByLabelText("Yield quantity"), { target: { value: "3" } });
+    expect(footer).toHaveTextContent("$3.50");
+
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "" } });
+    expect(footer).toHaveTextContent("Cost unavailable (1 ingredient need cost review)");
+    expect(footer).not.toHaveTextContent("$0.00");
+
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "0" } });
+    expect(footer).toHaveTextContent("Cost unavailable (1 ingredient need cost review)");
+    expect(footer).not.toHaveTextContent("$0.00");
+
+    // Exact half-cent totals round half-even like the server: 3.5 $/kg * 0.03 kg = 0.105 -> $0.10 (not $0.11).
+    fireEvent.change(screen.getByLabelText("Yield quantity"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Quantity for ingredient 1"), { target: { value: "0.03" } });
+    expect(footer).toHaveTextContent("$0.10");
+    expect(footer).not.toHaveTextContent("$0.11");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove ingredient 1" }));
+    expect(footer).toHaveTextContent("Cost unavailable (add an ingredient)");
+    expect(mockApi.savePilotMenuCostingRecipe).not.toHaveBeenCalled();
+  });
+
+  it("lets a new recipe compose ingredients before one atomic Create recipe save", async () => {
+    render(<PilotMenuCostingPage />);
+    await screen.findByText("Menu costing");
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New recipe" })[0]);
+    await screen.findByRole("heading", { name: "New recipe" });
+    fireEvent.click(screen.getByRole("button", { name: "Add ingredient" }));
+    expect(screen.getAllByRole("combobox", { name: "Inventory item" })).toHaveLength(1);
+    const server = await mockApi.fetchPilotMenuCosting.mock.results[0].value;
+    mockApi.savePilotMenuCostingRecipe.mockResolvedValue({ ...server.recipes[0], id: 99, name: "Soup" });
+    fireEvent.change(screen.getAllByLabelText("Name")[0], { target: { value: "Soup" } });
+    const item = screen.getByRole("combobox", { name: "Inventory item" });
+    fireEvent.focus(item);
+    fireEvent.keyDown(item, { key: "ArrowDown" });
+    fireEvent.keyDown(item, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Create recipe" }));
+    await waitFor(() => expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledTimes(1));
+    expect(mockApi.savePilotMenuCostingRecipe).toHaveBeenCalledWith(null, expect.objectContaining({ name: "Soup", ingredients: [expect.objectContaining({ id: null })] }));
   });
 });
