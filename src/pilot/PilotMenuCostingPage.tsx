@@ -185,6 +185,15 @@ export function roundHalfEven(value: number, decimals: number): number {
   const rounded = Math.abs(scaled - floor - 0.5) < 1e-7 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
   return rounded / factor;
 }
+/** Server-equivalent stock-unit cost (backend current_inventory_unit_cost): weighted average, else latest purchase at 6dp; a fallback that rounds to zero is unavailable. */
+export function draftUnitCost(item: Pick<PilotInventoryItem, "averageUnitCost" | "latestPurchasePrice" | "lastPurchaseConversionFactor">): number | null {
+  if (Number(item.averageUnitCost ?? 0) > 0) return roundHalfEven(Number(item.averageUnitCost), 6);
+  if (Number(item.latestPurchasePrice ?? 0) > 0 && Number(item.lastPurchaseConversionFactor ?? 0) > 0) {
+    const fallback = roundHalfEven(Number(item.latestPurchasePrice) / Number(item.lastPurchaseConversionFactor), 6);
+    return fallback > 0 ? fallback : null;
+  }
+  return null;
+}
 const roundCentsHalfEven = (value: number) => roundHalfEven(value, 2);
 
 const blankRecipeDraft = (): RecipeDraft => ({
@@ -519,12 +528,8 @@ export function PilotMenuCostingPage() {
     const quantity = Number(row.quantityRequired);
     if (!item || !item.active || row.quantityRequired.trim() === "" || !Number.isFinite(quantity) || quantity <= 0) return null;
     if (item.stockUnit.trim().toLowerCase() !== row.unit.trim().toLowerCase()) return null;
-    const unitCost = Number(item.averageUnitCost ?? 0) > 0
-      ? Number(item.averageUnitCost)
-      : Number(item.latestPurchasePrice ?? 0) > 0 && Number(item.lastPurchaseConversionFactor ?? 0) > 0
-        ? Number(item.latestPurchasePrice) / Number(item.lastPurchaseConversionFactor)
-        : null;
-    return unitCost == null ? null : roundHalfEven(unitCost, 6) * quantity;
+    const unitCost = draftUnitCost(item);
+    return unitCost == null ? null : unitCost * quantity;
   };
   const draftYield = Number(recipeDraft.yieldQuantity);
   const draftLineCosts = ingredientRows.map(draftLineCost);

@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage, roundHalfEven } from "../../src/pilot/PilotMenuCostingPage";
+import { formatMenuCostingQuantity, formatMenuCostingUnitCost, PilotMenuCostingPage, roundHalfEven, draftUnitCost } from "../../src/pilot/PilotMenuCostingPage";
 
 const mockApi = vi.hoisted(() => ({
   fetchPilotMenuCosting: vi.fn(),
@@ -44,6 +44,12 @@ describe("PilotMenuCostingPage", () => {
     expect(roundHalfEven(roundHalfEven(1.01 / 4000, 6) * 10000, 2)).toBe(2.52);
     expect(roundHalfEven(0.105, 2)).toBe(0.1);
     expect(roundHalfEven(0.115, 2)).toBe(0.12);
+  });
+
+  it("treats a latest-purchase fallback that rounds to zero as unavailable, like the server", () => {
+    expect(draftUnitCost({ averageUnitCost: 0, latestPurchasePrice: 0.01, lastPurchaseConversionFactor: 40000 })).toBeNull();
+    expect(draftUnitCost({ averageUnitCost: null, latestPurchasePrice: 1.01, lastPurchaseConversionFactor: 4000 })).toBe(0.000252);
+    expect(draftUnitCost({ averageUnitCost: 3.5, latestPurchasePrice: 0, lastPurchaseConversionFactor: 0 })).toBe(3.5);
   });
 
   it("preserves supported recipe quantity precision without trailing zeros", () => {
