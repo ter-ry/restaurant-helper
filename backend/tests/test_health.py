@@ -67,3 +67,35 @@ def test_application_rate_limits_still_apply(rate_limited_app):
 
     assert responses[0].status_code == 401
     assert responses[-1].status_code == 429
+
+
+def test_health_probe_makes_no_database_round_trip(app, client, monkeypatch):
+    """Render's 5s probe must not queue behind the DB pool or a stalled/OOM-restarting database (#406)."""
+    from sqlalchemy import event
+
+    from backend import tenant_context
+    from backend.tests.test_pilot_api import login
+
+    # Pretend PostgreSQL so the tenant-context hook would run its set_config round trip if reached.
+    monkeypatch.setattr(tenant_context, "_is_postgresql", lambda: True)
+    calls: list[object] = []
+    monkeypatch.setattr(tenant_context, "_set_local_settings", lambda *a, **k: calls.append(a))
+
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, *_args):
+        statements.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", record)
+    try:
+        assert client.get("/api/health").status_code == 200
+        login(client)
+        statements.clear()  # login itself queries; only the probe matters
+        calls.clear()
+        # A stale/authenticated browser cookie must not trigger the session user lookup either.
+        assert client.get("/api/health").status_code == 200
+    finally:
+        event.remove(db.engine, "before_cursor_execute", record)
+
+    assert calls == []
+    assert statements == []

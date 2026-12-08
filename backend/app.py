@@ -139,6 +139,8 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.before_request
     def reject_inactive_sessions():
+        if request.endpoint == "health":
+            return None  # liveness probe must not depend on database availability
         user_id = session.get("_user_id")
         if not user_id:
             return
@@ -156,6 +158,8 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     @app.before_request
     def set_postgres_tenant_context():
+        if request.endpoint == "health":
+            return None  # no tenant data is read; avoid a DB checkout on every probe
         apply_request_tenant_context()
 
     @app.before_request
