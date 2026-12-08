@@ -48,7 +48,7 @@ describe("PilotMenuCostingPage", () => {
 
   it("treats a latest-purchase fallback that rounds to zero as unavailable, like the server", () => {
     expect(draftUnitCost({ averageUnitCost: 0, latestPurchasePrice: 0.01, lastPurchaseConversionFactor: 40000 })).toBeNull();
-    expect(draftUnitCost({ averageUnitCost: null, latestPurchasePrice: 1.01, lastPurchaseConversionFactor: 4000 })).toBe(0.000252);
+    expect(draftUnitCost({ averageUnitCost: undefined, latestPurchasePrice: 1.01, lastPurchaseConversionFactor: 4000 })).toBe(0.000252);
     expect(draftUnitCost({ averageUnitCost: 3.5, latestPurchasePrice: 0, lastPurchaseConversionFactor: 0 })).toBe(3.5);
   });
 
