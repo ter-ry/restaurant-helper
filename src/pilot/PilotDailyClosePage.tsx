@@ -375,7 +375,7 @@ export function PilotDailyClosePage() {
       {message ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">{message}</div> : null}
       {loading ? <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-muted" aria-busy="true">Loading daily close…</div> : null}
 
-      <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
         <Card className="workspace-card">
           <SectionHeader
             title={completed ? "Completed daily close" : currentSession ? "Active daily close" : "Start a daily close"}
@@ -447,7 +447,11 @@ export function PilotDailyClosePage() {
                   <div className="mt-3 space-y-2 text-sm" data-testid="square-sales-unavailable" role="status">
                     <p className="font-semibold text-ink">Sales unavailable</p>
                     <p className="text-muted" data-testid="square-sales-unavailable-reason">{String(sales.salesUnavailableReason || "Sales cannot be verified for this business date yet.")}</p>
-                    <p className="text-xs text-muted">This is not a $0 day. Fetch Square sales again once the connection is healthy.</p>
+                    {completed ? (
+                      <p className="text-xs text-muted" data-testid="square-sales-unavailable-completed">Sales were recorded as unavailable when this close was completed. This is not a $0 day, and the saved record stays as it was.</p>
+                    ) : (
+                      <p className="text-xs text-muted">This is not a $0 day. Fetch Square sales again once the connection is healthy.</p>
+                    )}
                   </div>
                   ) : (
                   <dl className="mt-3 space-y-2 text-sm">
@@ -654,7 +658,7 @@ export function PilotDailyClosePage() {
           )}
         </Card>
 
-        <div className="space-y-4">
+        <div className="space-y-4 xl:sticky xl:top-4" data-testid="daily-close-side-column">
           <Card className="workspace-card">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -695,35 +699,34 @@ export function PilotDailyClosePage() {
 
           <Card className="workspace-card">
             <SectionHeader title="History" description="Completed and draft closes for this location." />
-            <div className="mt-4 space-y-3">
+            <ul className="mt-3 divide-y divide-line rounded-2xl border border-line" data-testid="daily-close-history-list">
               {history.length ? (
                 history.slice(0, 6).map((session) => (
-                  <div key={session.id} className="rounded-2xl border border-line bg-slate-50 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-ink">{formatDate(session.businessDate)}</p>
-                        <p className="mt-1 text-xs text-muted">
-                          {session.status === "COMPLETED" ? `Completed ${formatDateTime(session.completedAt)}` : "Draft"}
-                        </p>
-                      </div>
-                      <Badge tone={statusTone(session.status)}>{session.status}</Badge>
+                  <li key={session.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink">{formatDate(session.businessDate)}</p>
+                      <p className="truncate text-xs text-muted">
+                        {session.status === "COMPLETED" ? `Completed ${formatDateTime(session.completedAt)}` : "Draft"}
+                      </p>
+                      {session.notes ? <p className="truncate text-xs text-slate-700">{session.notes}</p> : null}
                     </div>
-                    {session.notes ? <p className="mt-3 text-sm leading-6 text-slate-700">{session.notes}</p> : null}
-                    <div className="mt-3">
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Badge tone={statusTone(session.status)}>{session.status}</Badge>
                       <button
                         className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-ink transition hover:bg-slate-50"
                         type="button"
+                        aria-label={`Open ${formatDate(session.businessDate)}`}
                         onClick={() => openHistorySession(session.businessDate)}
                       >
-                        Open {formatDate(session.businessDate)}
+                        Open
                       </button>
                     </div>
-                  </div>
+                  </li>
                 ))
               ) : (
-                <p className="rounded-2xl border border-dashed border-line bg-white px-4 py-6 text-sm text-muted">No daily close history yet.</p>
+                <li className="px-4 py-4 text-sm text-muted">No daily close history yet.</li>
               )}
-            </div>
+            </ul>
           </Card>
         </div>
       </div>
