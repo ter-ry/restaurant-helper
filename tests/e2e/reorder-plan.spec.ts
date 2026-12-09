@@ -128,6 +128,9 @@ async function installWorld(page: Page, world: World) {
         return json(route, snapshot);
       }
       if (world.delayMs) await new Promise((resolve) => setTimeout(resolve, world.delayMs));
+      // Mirrors the backend contract "start / reopen": an existing active draft is returned, not duplicated.
+      const existingDraft = world.plans.find((entry) => entry.status === "Draft");
+      if (existingDraft) return json(route, existingDraft, 200);
       const plan: Plan = {
         id: world.nextPlanId++, organizationId: 42, locationId: 7, name: `Reorder plan ${world.nextPlanId - 1}`, status: "Draft", notes: "", createdByUserId: 1, preparedByUserId: null,
         completedByUserId: null, preparedAt: null, completedAt: null, lineCount: 0, supplierCount: 0, estimatedCost: 0, includedCost: 0, estimateStatus: "complete", excludedCount: 0,
@@ -255,7 +258,10 @@ for (const viewport of VIEWPORTS) {
       await page.getByRole("button", { name: "Save draft" }).click();
       await expect(page.getByText(/Saved draft Reorder plan 1/)).toBeVisible();
       world.slowReadsMs = 0;
-      await page.getByRole("button", { name: "Add to draft" }).first().click();
+      // The plan opens in one dialog; close it, then add the second suggestion from the list behind it.
+      await page.getByTestId("reorder-plan-footer").getByRole("button", { name: "Close" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "Add to draft" }).nth(1).click();
       await expect(page.getByText("Item added to the working order plan.")).toBeVisible();
       await expect(page.getByText("2 lines").first()).toBeVisible();
       await page.waitForTimeout(3200);
@@ -344,7 +350,9 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByText(/Prepared reorder plan/)).toBeVisible();
       expect(world.plans[0].status).toBe("Prepared");
       await expect(page.getByRole("spinbutton").first()).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Save draft" })).toBeDisabled();
+      // A prepared snapshot offers no draft-editing actions; only Complete remains.
+      await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Mark prepared" })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Complete plan" }).click();
       await page.getByRole("button", { name: "Confirm completion" }).click();
@@ -352,6 +360,42 @@ for (const viewport of VIEWPORTS) {
       expect(world.plans[0].status).toBe("Completed");
       expect(callsTo(world, "POST", /\/complete$/)).toHaveLength(1);
       await expectNoOverflow(page);
+    });
+
+    test("history lists each completed plan once in a compact list and opens one dialog at a time", async ({ page }) => {
+      const world = newWorld();
+      for (let i = 1; i <= 11; i += 1) {
+        const plan: Plan = {
+          id: i, organizationId: 42, locationId: 7, name: `Reorder plan 2026-10-${String(i).padStart(2, "0")}`, status: "Completed", notes: "", createdByUserId: 1,
+          preparedByUserId: 1, completedByUserId: 1, preparedAt: "2026-10-01T10:00:00Z", completedAt: "2026-10-01T11:00:00Z", lineCount: 0, supplierCount: 0,
+          estimatedCost: 0, includedCost: 0, estimateStatus: "complete", excludedCount: 0, lines: [lineFor(i, 0, SUGGESTIONS[0])], createdAt: null, updatedAt: null,
+        };
+        recompute(plan);
+        world.plans.push(plan);
+      }
+      world.nextPlanId = 12;
+      await installWorld(page, world);
+      await openReorder(page);
+      await page.getByRole("tab", { name: "History" }).click();
+      const list = page.getByTestId("reorder-history-list");
+      await expect(list.getByRole("row")).toHaveCount(12);
+      await expect(page.getByText("Saved plans")).toHaveCount(0);
+      await expect(list.getByText("Reorder plan 2026-10-03", { exact: true })).toHaveCount(1);
+      await expectNoOverflow(page);
+
+      await list.getByRole("button", { name: "Open Reorder plan 2026-10-03" }).click();
+      const dialog = page.getByRole("dialog", { name: "Reorder plan 2026-10-03" });
+      await expect(dialog).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(dialog.getByRole("button", { name: "Save draft" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Complete plan" })).toHaveCount(0);
+      const box = await dialog.boundingBox();
+      expect(box!.height).toBeLessThanOrEqual(viewport.height);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await list.getByRole("button", { name: "Open Reorder plan 2026-10-05" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(page.getByRole("dialog", { name: "Reorder plan 2026-10-05" })).toBeVisible();
     });
 
     test("a failed complete shows the error, leaves the plan prepared, and can be retried once", async ({ page }) => {

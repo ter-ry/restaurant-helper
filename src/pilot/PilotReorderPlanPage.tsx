@@ -128,6 +128,8 @@ export function PilotReorderPlanPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCompletion, setConfirmCompletion] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
   const [recommendationReview, setRecommendationReview] = useState<RecommendationReviewRow[] | null>(null);
   const [selectedRecommendationIds, setSelectedRecommendationIds] = useState<Set<number>>(new Set());
   const [loadingRecommendations, setLoadingRecommendations] = useState(false);
@@ -238,12 +240,15 @@ export function PilotReorderPlanPage() {
       }, {});
   }, [draft?.lines, search]);
 
-  const selectedPlan = useMemo(() => plans.find((plan) => plan.id === selectedPlanId) ?? draft, [draft, plans, selectedPlanId]);
   const draftPlanCount = plans.filter((plan) => plan.status === "Draft").length;
   const preparedPlanCount = plans.filter((plan) => plan.status === "Prepared").length;
   const completedPlanCount = plans.filter((plan) => plan.status === "Completed").length;
   const livePlans = useMemo(() => plans.filter((plan) => plan.status !== "Completed"), [plans]);
   const historyPlans = useMemo(() => plans.filter((plan) => plan.status === "Completed"), [plans]);
+  const visibleHistoryPlans = useMemo(() => {
+    const needle = historySearch.trim().toLowerCase();
+    return needle ? historyPlans.filter((plan) => `${plan.name} ${plan.status}`.toLowerCase().includes(needle)) : historyPlans;
+  }, [historyPlans, historySearch]);
   const visiblePlans = workflowTab === "history" ? historyPlans : livePlans;
   const showCompactEmptyState = workflowTab === "live" && currentSuggestions.length === 0 && draftPlanCount === 0 && preparedPlanCount === 0;
   const initialLoading = loading && !hasLoaded;
@@ -319,6 +324,25 @@ export function PilotReorderPlanPage() {
     } finally {
       setCreating(false);
     }
+  };
+
+  const closeEditor = () => {
+    setConfirmDiscard(false);
+    setConfirmCompletion(false);
+    setSelectedPlanId(null);
+    adoptDraft(null);
+    setSearch("");
+    setInventorySearch("");
+  };
+
+  // One plan dialog at a time. Closing with unsaved edits asks first; a save in flight cannot be dismissed.
+  const requestCloseEditor = () => {
+    if (saving || creating) return;
+    if (draftIsDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    closeEditor();
   };
 
   const addItemsToDraft = async (items: Array<{ id: number; suggestedQuantity?: number; suggestedPurchaseQuantity?: number | null }>) => {
@@ -550,8 +574,8 @@ export function PilotReorderPlanPage() {
         </div>
 
         {loading ? <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-muted">{initialLoading ? "Loading reorder plans…" : "Refreshing reorder plans…"}</div> : null}
-        {error ? <div role="alert" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{error}</span><Button variant="secondary" type="button" onClick={() => void load()} disabled={loading}>Retry</Button></div> : null}
-        {message ? <div aria-live="polite" className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div> : null}
+        {error && !draft ? <div role="alert" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{error}</span><Button variant="secondary" type="button" onClick={() => void load()} disabled={loading}>Retry</Button></div> : null}
+        {message && !draft ? <div aria-live="polite" className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div> : null}
 
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           {[
@@ -581,72 +605,43 @@ export function PilotReorderPlanPage() {
 
       <div className="flex flex-col gap-4">
       {workflowTab === "history" ? (
-        <div className="grid gap-4">
-          <Card className="workspace-card">
-            <SectionHeader title="Completed plan history" />
-            <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
-              {historyPlans.map((plan) => (
-                <div key={plan.id} className="rounded-2xl border border-line bg-slate-50 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-ink">{plan.name}</p>
-                      <p className="text-sm text-muted">{plan.lineCount} lines • {plan.supplierCount} suppliers</p>
-                    </div>
-                    <Badge tone={statusTone(plan.status)}>{plan.status}</Badge>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    <Badge tone={plan.estimateStatus === "partial" ? "warning" : "neutral"}>{planEstimateLabel(plan)}</Badge>
-                    <Badge tone={plan.excludedCount > 0 ? "warning" : "neutral"}>{plan.excludedCount} excluded</Badge>
-                  </div>
-                </div>
-              ))}
-              {!loading && hasLoaded && !historyPlans.length ? <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">No completed plans yet.</p> : null}
-            </div>
-          </Card>
-
-          <Card className="workspace-card">
-            <SectionHeader title="Saved plans" />
-            <div className="max-h-[34rem] space-y-2 overflow-y-auto pr-1">
-              {visiblePlans.map((plan) => (
-                <button
-                  key={plan.id}
-                  type="button"
-                  disabled={creating || saving || loading}
-                  onClick={() => void openPlan(plan.id)}
-                  className={`w-full rounded-2xl border px-4 py-4 text-left transition hover:-translate-y-0.5 hover:shadow-soft disabled:cursor-not-allowed disabled:opacity-70 ${
-                    selectedPlanId === plan.id
-                      ? "border-brand-200 bg-brand-50"
-                      : plan.status === "Draft"
-                        ? "border-brand-100 bg-brand-50/50"
-                        : plan.status === "Prepared"
-                          ? "border-amber-200 bg-amber-50/70"
-                          : "border-line bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-ink">{plan.name}</p>
-                      <p className="text-sm text-muted">{plan.lineCount} lines • {plan.supplierCount} suppliers</p>
-                    </div>
-                    <Badge tone={statusTone(plan.status)}>{plan.status}</Badge>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    <Badge tone={plan.estimateStatus === "partial" ? "warning" : "neutral"}>{planEstimateLabel(plan)}</Badge>
-                    <Badge tone={plan.excludedCount > 0 ? "warning" : "neutral"}>{plan.excludedCount} excluded</Badge>
-                  </div>
-                  <p className="mt-2 text-xs text-muted">
-                    {plan.status === "Draft"
-                      ? "Editable draft"
-                      : plan.status === "Prepared"
-                        ? "Prepared snapshot"
-                        : "Completed history"}
-                  </p>
-                </button>
-              ))}
-              {!loading && hasLoaded && !visiblePlans.length ? <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">No draft plans yet. Start a draft when you are ready.</p> : null}
-            </div>
-          </Card>
-        </div>
+        <Card className="workspace-card">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <SectionHeader title="Completed plans" description="Each completed plan appears once. Open one to review its saved snapshot." />
+            <label className="flex min-w-[14rem] items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2">
+              <Search className="h-4 w-4 text-muted" aria-hidden="true" />
+              <input aria-label="Search completed plans" className="w-full bg-transparent text-sm outline-none" placeholder="Search completed plans" value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} />
+            </label>
+          </div>
+          <div className="mt-3 max-h-[28rem] overflow-auto rounded-2xl border border-line" data-testid="reorder-history-list">
+            <table className="w-full min-w-[40rem] text-left text-sm">
+              <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase tracking-wide text-muted">
+                <tr>
+                  <th scope="col" className="px-3 py-2">Plan</th>
+                  <th scope="col" className="px-3 py-2">Status</th>
+                  <th scope="col" className="px-3 py-2">Lines / suppliers</th>
+                  <th scope="col" className="px-3 py-2">Estimate</th>
+                  <th scope="col" className="px-3 py-2">Excluded</th>
+                  <th scope="col" className="px-3 py-2"><span className="sr-only">Action</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {visibleHistoryPlans.map((plan) => (
+                  <tr key={plan.id}>
+                    <th scope="row" className="px-3 py-2 font-semibold text-ink">{plan.name}</th>
+                    <td className="px-3 py-2"><Badge tone={statusTone(plan.status)}>{plan.status}</Badge></td>
+                    <td className="px-3 py-2 text-muted">{plan.lineCount} lines · {plan.supplierCount} suppliers</td>
+                    <td className="px-3 py-2 text-muted">{planEstimateLabel(plan)}</td>
+                    <td className="px-3 py-2 text-muted">{plan.excludedCount} excluded</td>
+                    <td className="px-3 py-2 text-right"><Button variant="secondary" type="button" disabled={creating || saving || loading} onClick={() => void openPlan(plan.id)} aria-label={`Open ${plan.name}`}>Open</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!loading && hasLoaded && !historyPlans.length ? <p className="px-4 py-8 text-sm text-muted">No completed plans yet.</p> : null}
+            {!loading && hasLoaded && historyPlans.length > 0 && !visibleHistoryPlans.length ? <p className="px-4 py-8 text-sm text-muted">No completed plans match this search.</p> : null}
+          </div>
+        </Card>
       ) : !hasLoaded || loading ? (
         <Card className="workspace-card text-sm text-muted">{initialLoading ? "Loading reorder recommendations…" : "Refreshing reorder recommendations…"}</Card>
       ) : showCompactEmptyState ? (
@@ -670,7 +665,7 @@ export function PilotReorderPlanPage() {
 
         </div>
       ) : (
-        <div className={`${draft ? "order-2" : "order-1"} grid grid-cols-1 gap-6 xl:grid-cols-[1.18fr_0.82fr]`}>
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.18fr_0.82fr]">
           <Card className="p-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <SectionHeader title="Needs reorder" />
@@ -785,15 +780,12 @@ export function PilotReorderPlanPage() {
         </div>
       )}
 
-      <Card className={`p-5 ${draft && workflowTab === "live" ? "order-1" : "order-2"}`}>
-        <SectionHeader
-          title={selectedPlan ? `${selectedPlan.name}` : "Open a reorder plan"}
-          description={selectedPlan ? "Drafts stay editable. Prepared and completed plans open as read-only snapshots." : "Start or reopen a draft to begin planning."}
-        />
-
-        {draft ? (
+      {draft ? (
+        <Modal title={savedDraft?.name || "Reorder plan"} size="large" onClose={requestCloseEditor}>
           <>
-            <div className={`mb-5 rounded-xl border px-3 py-2 ${draft.status === "Draft" ? "border-brand-100 bg-brand-50" : draft.status === "Prepared" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
+            {error ? <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</div> : null}
+            {message ? <div aria-live="polite" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{message}</div> : null}
+            <div className={`mb-4 rounded-xl border px-3 py-2 ${draft.status === "Draft" ? "border-brand-100 bg-brand-50" : draft.status === "Prepared" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={statusTone(draft.status)}>{draft.status}</Badge>
                 <Badge tone="neutral">{draft.status === "Draft" ? "Editable draft" : draft.status === "Prepared" ? "Review-only snapshot" : "Locked history"}</Badge>
@@ -822,50 +814,27 @@ export function PilotReorderPlanPage() {
                     : "This completed plan is locked for history and cannot be edited."}
               </p>
             </div>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 md:grid-cols-2">
               <label className="block">
                 <span className="text-sm font-semibold text-ink">Plan name</span>
                 <input className={`input mt-1 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} value={draft.name} onChange={(event) => setDraft((current) => (current ? { ...current, name: event.target.value } : current))} disabled={draft.status !== "Draft"} />
               </label>
               <label className="block">
-                <span className="text-sm font-semibold text-ink">Status</span>
-                <input className="input mt-1 cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" value={draft.status} readOnly />
-              </label>
-              <label className="block md:col-span-2">
                 <span className="text-sm font-semibold text-ink">Plan notes</span>
                 <textarea className={`input mt-1 min-h-10 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} rows={1} placeholder="Optional plan note" value={draft.notes} onChange={(event) => setDraft((current) => (current ? { ...current, notes: event.target.value } : current))} disabled={draft.status !== "Draft"} />
               </label>
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-2 text-xs">
-              <Badge tone="neutral">{draft.lineCount} lines</Badge>
-              <Badge tone="neutral">{draft.supplierCount} suppliers</Badge>
-              <Badge tone={draftExcludedCount > 0 ? "warning" : "neutral"}>{draftExcludedCount} excluded</Badge>
-              <Badge tone={unknownPriceCount > 0 ? "warning" : "success"}>{unknownPriceCount} unknown included prices</Badge>
-              <Badge tone="orange">{formatMoney(draftIncludedCost)} {draft.estimateStatus === "partial" ? "known-cost subtotal" : "estimated cost"}</Badge>
-            </div>
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              {draft.status === "Draft" && currentSuggestions.some((suggestion) => !draft.lines.some((line) => line.inventoryItemId === suggestion.inventoryItemId)) ? (
-                <Button variant="secondary" type="button" onClick={addRecommendations} disabled={saving || loading}>
-                  Add current recommendations
-                </Button>
-              ) : null}
-              {draft.status === "Draft" ? (
+            {draft.status === "Draft" ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {currentSuggestions.some((suggestion) => !draft.lines.some((line) => line.inventoryItemId === suggestion.inventoryItemId)) ? (
+                  <Button variant="secondary" type="button" onClick={addRecommendations} disabled={saving || loading}>Add current recommendations</Button>
+                ) : null}
                 <Button variant="secondary" type="button" onClick={() => void reviewRecommendationChanges()} disabled={saving || loading || loadingRecommendations}>
                   {loadingRecommendations ? "Reviewing recommendations…" : "Review recommendation changes"}
                 </Button>
-              ) : null}
-              <Button disabled={creating || saving || loading || loadingRecommendations || draft.status !== "Draft"} variant="secondary" icon={<Save className="h-4 w-4" />} type="button" onClick={() => void saveDraft()}>
-                {saving && pendingAction === "save" ? "Saving draft..." : "Save draft"}
-              </Button>
-              <Button disabled={creating || saving || loading || loadingRecommendations || draft.status !== "Draft"} variant="ghost" icon={<Truck className="h-4 w-4" />} type="button" onClick={() => void prepareDraft()}>
-                {saving && pendingAction === "prepare" ? "Preparing..." : "Mark prepared"}
-              </Button>
-              <Button disabled={creating || saving || loading || draft.status !== "Prepared"} icon={<CheckCircle2 className="h-4 w-4" />} variant="primary" type="button" onClick={() => setConfirmCompletion(true)}>
-                {saving && pendingAction === "complete" ? "Completing..." : "Complete plan"}
-              </Button>
-            </div>
+              </div>
+            ) : null}
 
             {draft.status === "Draft" ? (
               <div className="mt-5 rounded-2xl border border-brand-100 bg-brand-50/50 p-4">
@@ -967,11 +936,39 @@ export function PilotReorderPlanPage() {
               ))}
               {!Object.keys(draftLinesBySupplier).length ? <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">{draft.lines.length ? "No lines match this search. Clear the plan search to show the full draft." : "This draft has no items yet. Use Add inventory item or Add current recommendations above."}</p> : null}
             </div>
+            <div className="sticky -bottom-3 z-10 -mx-3 mt-5 border-t border-line bg-white px-3 py-3 shadow-[0_-6px_12px_-8px_rgba(15,23,42,0.18)] sm:-bottom-4 sm:-mx-4 sm:px-4" data-testid="reorder-plan-footer">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2 text-xs" aria-label="Plan summary">
+                  <Badge tone="neutral">{draft.lines.length} lines</Badge>
+                  <Badge tone="neutral">{draft.supplierCount} suppliers</Badge>
+                  <Badge tone={draftExcludedCount > 0 ? "warning" : "neutral"}>{draftExcludedCount} excluded</Badge>
+                  <Badge tone={unknownPriceCount > 0 ? "warning" : "success"}>{unknownPriceCount} unknown included prices</Badge>
+                  <Badge tone="orange">{formatMoney(draftIncludedCost)} {draft.estimateStatus === "partial" ? "known-cost subtotal" : "estimated cost"}</Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {draftIsDirty ? <span role="status" className="text-sm font-semibold text-amber-800">Unsaved changes</span> : null}
+                  {draft.status === "Draft" ? (
+                    <>
+                      <Button disabled={creating || saving || loading || loadingRecommendations} variant="secondary" icon={<Save className="h-4 w-4" />} type="button" onClick={() => void saveDraft()}>
+                        {saving && pendingAction === "save" ? "Saving draft..." : "Save draft"}
+                      </Button>
+                      <Button disabled={creating || saving || loading || loadingRecommendations} variant="primary" icon={<Truck className="h-4 w-4" />} type="button" onClick={() => void prepareDraft()}>
+                        {saving && pendingAction === "prepare" ? "Preparing..." : "Mark prepared"}
+                      </Button>
+                    </>
+                  ) : null}
+                  {draft.status === "Prepared" ? (
+                    <Button disabled={creating || saving || loading} icon={<CheckCircle2 className="h-4 w-4" />} variant="primary" type="button" onClick={() => setConfirmCompletion(true)}>
+                      {saving && pendingAction === "complete" ? "Completing..." : "Complete plan"}
+                    </Button>
+                  ) : null}
+                  <Button variant="ghost" type="button" onClick={requestCloseEditor} disabled={saving}>Close</Button>
+                </div>
+              </div>
+            </div>
           </>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">Start a draft to build a reorder plan from the current stock picture.</div>
-        )}
-      </Card>
+        </Modal>
+      ) : null}
       {recommendationReview ? (
         <Modal title="Review recommendation changes" size="large" onClose={() => setRecommendationReview(null)}>
           <p className="text-sm text-muted">Compare the saved draft with the latest stock recommendation. Nothing is saved until you apply selections and choose Save draft.</p>
@@ -999,6 +996,15 @@ export function PilotReorderPlanPage() {
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Button variant="secondary" type="button" onClick={() => setRecommendationReview(null)}>Cancel</Button>
             <Button variant="primary" type="button" onClick={applyRecommendationChanges} disabled={!selectedRecommendationIds.size}>Apply selected changes</Button>
+          </div>
+        </Modal>
+      ) : null}
+      {confirmDiscard ? (
+        <Modal title="Discard unsaved changes?" size="small" onClose={() => setConfirmDiscard(false)}>
+          <p className="text-sm leading-6 text-muted">This plan has edits that are not saved. Closing now discards them; the last saved draft is kept.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" type="button" onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
+            <Button variant="primary" type="button" onClick={closeEditor}>Discard changes</Button>
           </div>
         </Modal>
       ) : null}
