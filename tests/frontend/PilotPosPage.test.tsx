@@ -491,4 +491,14 @@ describe("authoritative location-status contract", () => {
     expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
     expect(screen.getByText("Clover connection panel")).toBeVisible();
   });
+
+  it("shows a stable restricted state (no redirect loop) when the server reports Clover but Clover status is 403", async () => {
+    api.fetchPilotCloverStatus.mockRejectedValue(new PilotApiError("Forbidden", 403));
+    api.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 1, activeProviders: ["clover"], status: "clover", canManage: false });
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-workspace-restricted")).toHaveTextContent("uses Clover");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/app\/pos$/);
+    expect(screen.queryByText("Clover connection panel")).not.toBeInTheDocument();
+    expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(1);
+  });
 });

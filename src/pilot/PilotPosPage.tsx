@@ -60,6 +60,18 @@ export function PilotPosEntry() {
   const routerLocation = useLocation();
   const carry = `${routerLocation.search}${routerLocation.hash}`;
 
+  // The server says this location uses a provider whose workspace this user cannot open (e.g. Clover for a
+  // manager, or Square without the module). Keep the provider identity, show a stable state, never redirect-loop.
+  if ((resolution.kind === "square" && !resolution.squareModuleEnabled) || (resolution.kind === "clover" && !resolution.cloverAvailable)) {
+    const provider = resolution.kind === "clover" ? "Clover" : "Square";
+    return (
+      <Card className="workspace-card" data-testid="pos-workspace-restricted">
+        <h1 className="text-xl font-bold text-ink">POS</h1>
+        <p className="mt-2 text-sm leading-6 text-muted">{currentLocation?.name ?? "This location"} uses {provider}, but you do not have access to its workspace. {provider === "Clover" ? "Clover setup is managed by the organization owner. Ask them for access." : "Ask your organization owner to enable it for your account."}</p>
+        <Link className={`${cardLink} mt-4`} to="/app/dashboard">Back to dashboard</Link>
+      </Card>
+    );
+  }
   if (resolution.kind === "square") return <Navigate to={`/app/pos/square${carry}`} replace />;
   if (resolution.kind === "clover") return <Navigate to={`/app/pos/clover${carry}`} replace />;
   // A Clover-initiated launch must reach Clover setup even before this location is mapped.
