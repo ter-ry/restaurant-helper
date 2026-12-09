@@ -847,6 +847,18 @@ export interface PilotDailyCloseSnapshot {
     recordedWasteQuantity?: number;
     recordedWasteCost?: number;
     otherAdjustmentQuantity?: number;
+    /** 'legacy_unitless' on older frozen closes: quantities carry no unit metadata. */
+    unitBasis?: "legacy_unitless" | string;
+    recordedWasteUnit?: string | null;
+    recordedWasteByUnit?: Array<{ unit: string | null; quantity: number }>;
+    recordedWasteMixedUnits?: boolean;
+    otherAdjustmentUnit?: string | null;
+    otherAdjustmentByUnit?: Array<{ unit: string | null; quantity: number }>;
+    otherAdjustmentMixedUnits?: boolean;
+    physicalCountCorrectionQuantity?: number | null;
+    physicalCountCorrectionUnit?: string | null;
+    physicalCountCorrectionByUnit?: Array<{ unit: string | null; quantity: number }>;
+    physicalCountCorrectionMixedUnits?: boolean;
   };
   /** Absent for Clover locations. */
   square?: Record<string, unknown>;

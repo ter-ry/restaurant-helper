@@ -9,6 +9,7 @@ import { DailyCloseFinalizeDialog } from "./dailyClose/DailyCloseFinalizeDialog"
 import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
+import { describeReconciliation } from "./dailyClose/reconciliationUnits";
 import { usePilotSession } from "./PilotSessionProvider";
 import { WorkspacePageHeader } from "./workspace/WorkspacePageHeader";
 import {
@@ -21,15 +22,6 @@ import {
   type CashReconciliation,
 } from "./pilotApi";
 import { formatDate, formatDateTime, formatMoney, formatNumber, statusTone } from "./workspace/pilotWorkspaceUtils";
-
-function formatSignedNumber(value: number | null | undefined) {
-  if (value == null || Number.isNaN(Number(value))) {
-    return "—";
-  }
-  const number = Number(value);
-  const prefix = number > 0 ? "+" : "";
-  return `${prefix}${formatNumber(number)}`;
-}
 
 function currentBusinessDate(timeZone: string | null | undefined) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -224,13 +216,18 @@ export function PilotDailyClosePage() {
   const varianceUnavailableReason = expectedCash == null
     ? (cashReconciliation.varianceUnavailableReason ?? cashReconciliation.reason ?? `Expected cash could not be verified from ${isClover ? "Clover" : "Square"} for this business date.`)
     : "Enter the physically counted cash to calculate the variance.";
-  const recordedWasteQuantity = Number(snapshot?.reconciliation?.recordedWasteQuantity ?? 0);
   const recordedWasteCost = Number(snapshot?.reconciliation?.recordedWasteCost ?? 0);
-  const wasteLabel = recordedWasteCost > 0
-    ? `${formatMoney(recordedWasteCost)} recorded`
-    : recordedWasteQuantity !== 0 || recordedWasteCost !== 0
-      ? "Recorded"
-      : "No recorded entries";
+  const wasteDisplay = describeReconciliation(snapshot?.reconciliation, "recordedWaste", false);
+  const adjustmentDisplay = describeReconciliation(snapshot?.reconciliation, "otherAdjustment", true);
+  const correctionDisplay = describeReconciliation(snapshot?.reconciliation, "physicalCountCorrection", true);
+  const legacyUnits = snapshot?.reconciliation?.unitBasis === "legacy_unitless";
+  const wasteLabel = wasteDisplay.kind === "unavailable"
+    ? wasteDisplay.text
+    : wasteDisplay.kind === "value"
+      ? `${recordedWasteCost > 0 ? `${formatMoney(recordedWasteCost)} · ` : ""}${wasteDisplay.text}`
+      : recordedWasteCost > 0
+        ? `${formatMoney(recordedWasteCost)} recorded`
+        : "No recorded entries";
 
   const canCorrect = completed && (membershipRole === "owner" || membershipRole === "manager");
   // Tracks which close is on screen so a slow correction/refresh for close A can never overwrite close B.
@@ -633,9 +630,11 @@ export function PilotDailyClosePage() {
 
               <div className="rounded-3xl border border-line bg-slate-50 p-4">
                 <SectionHeader title="Additional context" description="Optional operational context for this close." />
+                {legacyUnits ? <p className="mt-2 text-xs text-muted" data-testid="close-legacy-units">Older close: quantities were recorded without units.</p> : null}
                 <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
                   <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Waste</p><p className="mt-1 font-semibold text-ink">{wasteLabel}</p></div>
-                  {Number(snapshot?.reconciliation?.otherAdjustmentQuantity ?? 0) !== 0 ? <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Adjustments</p><p className="mt-1 font-semibold text-ink">{formatSignedNumber(Number(snapshot?.reconciliation?.otherAdjustmentQuantity))}</p></div> : null}
+                  {adjustmentDisplay.kind !== "none" ? <div data-testid="close-adjustments"><p className="text-xs font-bold uppercase tracking-wide text-muted">Adjustments</p><p className="mt-1 font-semibold text-ink">{adjustmentDisplay.text}</p></div> : null}
+                  {correctionDisplay.kind !== "none" ? <div data-testid="close-count-corrections"><p className="text-xs font-bold uppercase tracking-wide text-muted">Count corrections</p><p className="mt-1 font-semibold text-ink">{correctionDisplay.text}</p></div> : null}
                   <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Physical comparison</p><p className="mt-1 font-semibold text-ink">{usage?.totals?.actualUsage == null ? "Not available for this date" : "Available"}</p></div>
                 </div>
               </div>
