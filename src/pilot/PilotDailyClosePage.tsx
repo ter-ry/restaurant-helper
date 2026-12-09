@@ -702,8 +702,8 @@ export function PilotDailyClosePage() {
             <ul className="mt-3 divide-y divide-line rounded-2xl border border-line" data-testid="daily-close-history-list">
               {history.length ? (
                 history.slice(0, 6).map((session) => (
-                  <li key={session.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                    <div className="min-w-0">
+                  <li key={session.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
+                    <div className="min-w-0 flex-1 basis-40">
                       <p className="text-sm font-semibold text-ink">{formatDate(session.businessDate)}</p>
                       <p className="truncate text-xs text-muted">
                         {session.status === "COMPLETED" ? `Completed ${formatDateTime(session.completedAt)}` : "Draft"}
