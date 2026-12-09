@@ -56,7 +56,7 @@ const cardLink = "inline-flex min-h-11 items-center justify-center gap-2 rounded
 /** /app/pos: forwards to the provider workspace, or shows onboarding / conflict. */
 export function PilotPosEntry() {
   const { resolution, reload } = useOutletContext<PosContext>();
-  const { currentLocation, organization, membershipRole } = usePilotSession();
+  const { currentLocation, organization } = usePilotSession();
   const routerLocation = useLocation();
   const carry = `${routerLocation.search}${routerLocation.hash}`;
 
@@ -95,7 +95,7 @@ export function PilotPosEntry() {
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Conflicting point-of-sale setup</p>
           <p className="mt-1">Both Square and Clover are connected and mapped to {name}. A location can use only one point-of-sale provider, so Flowtally is not showing either workspace. Nothing was disconnected or changed.</p>
           {organization && currentLocation ? (
-            <PosConflictRecovery organizationId={organization.id} locationId={currentLocation.id} locationName={name} isOwner={membershipRole === "owner"} onResolved={reload} />
+            <PosConflictRecovery organizationId={organization.id} locationId={currentLocation.id} locationName={name} isOwner={resolution.canManage} onResolved={reload} />
           ) : null}
         </div>
       </Card>

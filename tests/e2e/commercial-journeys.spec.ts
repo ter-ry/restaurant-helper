@@ -1115,6 +1115,13 @@ async function installMockApi(page: Page, state: MockState) {
       return jsonResponse(route, { grant });
     }
 
+    if (path === "/api/pilot/pos/location-status" && method === "GET") {
+      const conn = state.squareConnection as { status?: string; locations?: Array<{ mappings: Array<{ restaurantLocationId: number }> }> } | null;
+      const locationId = Number(url.searchParams.get("locationId"));
+      const on = conn?.status === "connected" && (conn.locations ?? []).some((l) => l.mappings.some((m) => m.restaurantLocationId === locationId));
+      return jsonResponse(route, { locationId, activeProviders: on ? ["square"] : [], status: on ? "square" : "unconnected", canManage: true });
+    }
+
     if (path === "/api/integrations/square/status" && method === "GET") {
       return jsonResponse(route, { connection: state.squareConnection });
     }

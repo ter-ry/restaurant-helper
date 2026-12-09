@@ -108,6 +108,12 @@ async function installWorld(page: Page, world: World) {
         currentLocationId: 7, currentOrganization: bundle, ...bundle,
       });
     }
+    if (pathname === "/api/pilot/pos/location-status") {
+      const conn = connection(world);
+      const locationId = Number(new URL(request.url()).searchParams.get("locationId"));
+      const on = conn?.status === "connected" && conn.locations.some((l: { mappings: Array<{ restaurantLocationId: number }> }) => l.mappings.some((m) => m.restaurantLocationId === locationId));
+      return json(route, { locationId, activeProviders: on ? ["square"] : [], status: on ? "square" : "unconnected", canManage: true });
+    }
     if (pathname === "/api/integrations/clover/status") return json(route, { enabled: false, connection: null });
     if (pathname === "/api/pilot/menu-costing") return json(route, { menuItems: MENU_ITEMS, recipes: [] });
 

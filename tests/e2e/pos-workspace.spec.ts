@@ -15,6 +15,7 @@ type World = {
   cloverConnected: boolean;
   cloverMappedLocations: number[];
   failSquareStatus: boolean;
+  failLocationStatus?: boolean;
   failUnmap?: boolean;
   modules: string[];
   squareRequests: number;
@@ -59,6 +60,14 @@ async function install(page: Page, world: World) {
     if (pathname.startsWith("/api/organizations")) {
       const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: current, membershipRole: "owner", enabledModuleKeys: world.modules };
       return json(route, { organizations: [{ organization: ORG, membershipRole: "owner", selected: true }], currentOrganizationId: ORG.id, currentMembershipId: 1, currentLocationId: current.id, currentOrganization: bundle, ...bundle });
+    }
+    if (pathname === "/api/pilot/pos/location-status") {
+      if (world.failLocationStatus) return json(route, { error: "POS status is unavailable." }, 503);
+      const requested = Number(new URL(request.url()).searchParams.get("locationId") ?? current.id);
+      const squareOn = world.squareConnected && world.squareMappedLocations.includes(requested);
+      const cloverOn = world.cloverEnabled && world.cloverConnected && world.cloverMappedLocations.includes(requested);
+      const activeProviders = [...(squareOn ? ["square"] : []), ...(cloverOn ? ["clover"] : [])];
+      return json(route, { locationId: requested, activeProviders, status: activeProviders.length > 1 ? "conflict" : activeProviders[0] ?? "unconnected", canManage: true });
     }
     if (pathname === "/api/integrations/square/status") {
       world.squareRequests += 1;
@@ -173,6 +182,17 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("alert")).toContainText("could not confirm");
       world.failSquareStatus = false;
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
+    });
+
+    test("authoritative location-status failure fails closed (no workspace), then recovers on retry", async ({ page }) => {
+      const world = newWorld({ squareConnected: true, squareMappedLocations: [7], failLocationStatus: true });
+      await install(page, world);
+      await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("alert")).toContainText("could not confirm");
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toHaveCount(0);
+      world.failLocationStatus = false;
       await page.getByRole("button", { name: "Retry" }).click();
       await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
     });
