@@ -57,6 +57,20 @@ def other_active_provider(location_id: int, organization_id: int, connecting: Po
     return None
 
 
+def active_providers(location_id: int, organization_id: int) -> list[PosProvider]:
+    """Every provider currently active for this location (authoritative, same rule as ``other_active_provider``).
+
+    More than one entry means a legacy conflict: both workspaces stay blocked (fail closed) until an owner
+    removes one provider's mapping for the location. Never switches or writes anything.
+    """
+    active: list[PosProvider] = []
+    for provider in (PosProvider.SQUARE, PosProvider.CLOVER):
+        other = PosProvider.CLOVER if provider == PosProvider.SQUARE else PosProvider.SQUARE
+        if other_active_provider(location_id, organization_id, other) == provider:
+            active.append(provider)
+    return active
+
+
 def provider_conflict_message(existing: PosProvider) -> str:
     name = "Square" if existing == PosProvider.SQUARE else "Clover"
     return f"This location already uses {name} as its point-of-sale. Disconnect {name} for this location before connecting another provider."

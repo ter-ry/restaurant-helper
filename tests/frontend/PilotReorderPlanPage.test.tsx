@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotReorderPlanPage } from "../../src/pilot/PilotReorderPlanPage";
@@ -183,7 +183,7 @@ describe("PilotReorderPlanPage", () => {
     expect(screen.queryByText("Week 1 completed")).not.toBeInTheDocument();
   });
 
-  it("separates live planning from completed history and keeps the draft actions clear", async () => {
+  it("separates live planning from completed history and keeps the draft actions in one sticky footer", async () => {
     renderPage();
 
     expect(await screen.findByRole("heading", { name: "What to buy" })).toBeVisible();
@@ -193,28 +193,102 @@ describe("PilotReorderPlanPage", () => {
     expect(screen.getByText("Saved plans")).toBeVisible();
     expect(screen.getAllByText("Week 1 draft").length).toBeGreaterThan(0);
     expect(screen.queryByText("Week 1 completed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Week 1 draft/ }));
 
+    const dialog = await screen.findByRole("dialog", { name: "Week 1 draft" });
     await waitFor(() => expect(screen.getByText("Draft reorder plan opened.")).toBeVisible());
     expect(screen.getByRole("button", { name: "In draft" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Mark prepared" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Complete plan" })).toBeVisible();
+    const footer = screen.getByTestId("reorder-plan-footer");
+    expect(dialog).toContainElement(footer);
+    expect(within(footer).getByRole("button", { name: "Save draft" })).toBeVisible();
+    expect(within(footer).getByRole("button", { name: "Mark prepared" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Save draft" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Complete plan" })).not.toBeInTheDocument();
+    expect(within(footer).getByText("1 lines")).toBeVisible();
+    expect(within(footer).getByText("$36.00 estimated cost")).toBeVisible();
     expect(screen.getByText("$36.00 estimated")).toBeVisible();
     expect(screen.getByLabelText("Order qty (case)")).toHaveAttribute("step", "1");
+
+    fireEvent.click(within(footer).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
 
     expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getAllByText("Completed plan history").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "Completed plans" })).toBeVisible();
+    expect(screen.queryByText("Saved plans")).not.toBeInTheDocument();
     expect(screen.queryByText("Current reorder pressure")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Week 1 completed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Week 1 completed")).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Week 1 completed/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Week 1 completed" }));
 
-    await waitFor(() => expect(screen.getByText("Drafts stay editable. Prepared and completed plans open as read-only snapshots.")).toBeVisible());
+    const completedDialog = await screen.findByRole("dialog", { name: "Week 1 completed" });
     expect(screen.getByText("Read-only reorder snapshot opened.")).toBeVisible();
+    expect(within(completedDialog).queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+    expect(within(completedDialog).queryByRole("button", { name: "Mark prepared" })).not.toBeInTheDocument();
+    expect(within(completedDialog).queryByRole("button", { name: "Complete plan" })).not.toBeInTheDocument();
+    expect(within(completedDialog).getByLabelText("Plan name")).toBeDisabled();
+  });
+
+  it("lists each of many completed plans exactly once, filters them, and keeps a single plan dialog", async () => {
+    const completed = Array.from({ length: 12 }, (_, index) => ({ ...createPlan("Completed", 100 + index), name: `Reorder plan 2026-10-${String(index + 1).padStart(2, "0")}` }));
+    mockApi.fetchPilotReorderPlans.mockResolvedValue({ plans: [...completed, createPlan("Draft", 4)], activeDraftPlanId: 4 });
+    mockApi.fetchPilotReorderPlanDetail.mockImplementation(async (id: number) => completed.find((plan) => plan.id === id) ?? createPlan("Draft", 4));
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("tab", { name: "History" }));
+    const list = screen.getByTestId("reorder-history-list");
+    for (const plan of completed) expect(within(list).getAllByText(plan.name)).toHaveLength(1);
+    expect(within(list).getAllByRole("button", { name: /^Open Reorder plan/ })).toHaveLength(12);
+
+    fireEvent.change(screen.getByLabelText("Search completed plans"), { target: { value: "10-07" } });
+    expect(within(list).getAllByRole("row")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("Search completed plans"), { target: { value: "zzz" } });
+    expect(screen.getByText("No completed plans match this search.")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Search completed plans"), { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Reorder plan 2026-10-03" }));
+    await screen.findByRole("dialog", { name: "Reorder plan 2026-10-03" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Reorder plan 2026-10-05" }));
+    await screen.findByRole("dialog", { name: "Reorder plan 2026-10-05" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Reorder plan 2026-10-03" })).not.toBeInTheDocument();
+  });
+
+  it("protects unsaved edits when closing the plan dialog and keeps them when the owner chooses to continue", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Week 1 draft/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Week 1 draft" });
+    fireEvent.change(screen.getByLabelText("Order qty (case)"), { target: { value: "6" } });
+    expect(screen.getByText("Unsaved changes")).toBeVisible();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close Week 1 draft" }));
+    expect(await screen.findByRole("dialog", { name: "Discard unsaved changes?" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Order qty (case)")).toHaveValue(6);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockApi.updatePilotReorderPlan).not.toHaveBeenCalled();
+  });
+
+  it("shows only the Complete action for a prepared snapshot", async () => {
+    mockApi.fetchPilotReorderPlans.mockResolvedValue({ plans: [createPlan("Prepared", 4)], activeDraftPlanId: null });
+    mockApi.fetchPilotReorderPlanDetail.mockResolvedValue(createPlan("Prepared", 4));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Week 1 draft/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Week 1 draft" });
+    expect(within(dialog).queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Mark prepared" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Complete plan" })).toBeEnabled();
   });
 
   it("lets a draft add any active inventory item separately from recommendations", async () => {
@@ -319,7 +393,7 @@ describe("PilotReorderPlanPage", () => {
 
     renderPage("/app/reorder-plan?planId=8");
 
-    expect(await screen.findByRole("button", { name: /Week 1 draft/ })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Week 1 draft" })).toBeVisible();
     expect(screen.getAllByText("$36.00 known-cost subtotal").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Complete plan" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Review recommendation changes" })).not.toBeInTheDocument();
