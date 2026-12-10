@@ -433,6 +433,30 @@ describe("PilotDailyClosePage", () => {
     expect(screen.queryByText("Net sales")).not.toBeInTheDocument();
   });
 
+  it("uses locked-record wording, not re-fetch advice, for a completed close with unavailable sales", async () => {
+    pilotApiMocks.fetchPilotDailyClose.mockResolvedValue({
+      session: { id: 12, organizationId: 42, locationId: 7, businessDate: "2026-10-07", status: "COMPLETED", summarySnapshot: {}, usageSnapshot: {}, exceptionsSnapshot: [], notes: "", completedAt: "2026-10-08T02:00:00Z", completedByUserId: 1, createdByUserId: 1, createdAt: "2026-10-07T00:00:00Z", updatedAt: "2026-10-08T02:00:00Z" },
+      snapshot: {
+        healthStatus: "Completed",
+        inventoryValue: 1250,
+        sales: { netSales: 0, orders: 0, refunds: 0, cancelledOrders: 0, salesStatus: "unavailable", salesUnavailableReason: "Orders were not imported." },
+        usage: { period: { startAt: "2026-10-06T00:00:00Z", endAt: "2026-10-07T00:00:00Z" }, coverage: {}, totals: { theoreticalUsage: 0, actualUsage: null, discrepancy: null, discrepancyPercent: null }, contributingMenuItems: [], unmappedVariations: [], ingredientUsage: [] },
+        variance: { quantity: null, percent: null, value: 0 },
+        square: { squareStatus: "Connected", squareSynced: true, locationMapped: true },
+        readyToFinalize: false,
+      },
+      usage: null,
+      exceptions: [],
+      history: [],
+      location: { id: 7, name: "Line Kitchen", timezone: "America/Toronto" },
+      businessDate: "2026-10-07",
+      square: { squareStatus: "Connected", squareSynced: true, locationMapped: true },
+    });
+    render(<MemoryRouter><PilotDailyClosePage /></MemoryRouter>);
+    expect(await screen.findByTestId("square-sales-unavailable-completed")).toHaveTextContent("Sales were recorded as unavailable when this close was completed");
+    expect(screen.queryByText(/Fetch Square sales again/)).not.toBeInTheDocument();
+  });
+
   it("shows $0.00 for a verified zero-sales Square day", async () => {
     pilotApiMocks.fetchPilotDailyClose.mockResolvedValue({
       session: { id: 12, organizationId: 42, locationId: 7, businessDate: "2026-08-30", status: "DRAFT", summarySnapshot: {}, usageSnapshot: {}, exceptionsSnapshot: [], notes: "", completedAt: null, completedByUserId: null, createdByUserId: 1, createdAt: "2026-08-30T00:00:00Z", updatedAt: "2026-08-30T00:00:00Z" },
