@@ -15,6 +15,8 @@ type World = {
   cloverConnected: boolean;
   cloverMappedLocations: number[];
   failSquareStatus: boolean;
+  failLocationStatus?: boolean;
+  failUnmap?: boolean;
   modules: string[];
   squareRequests: number;
   mutations: string[];
@@ -59,6 +61,14 @@ async function install(page: Page, world: World) {
       const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: current, membershipRole: "owner", enabledModuleKeys: world.modules };
       return json(route, { organizations: [{ organization: ORG, membershipRole: "owner", selected: true }], currentOrganizationId: ORG.id, currentMembershipId: 1, currentLocationId: current.id, currentOrganization: bundle, ...bundle });
     }
+    if (pathname === "/api/pilot/pos/location-status") {
+      if (world.failLocationStatus) return json(route, { error: "POS status is unavailable." }, 503);
+      const requested = Number(new URL(request.url()).searchParams.get("locationId") ?? current.id);
+      const squareOn = world.squareConnected && world.squareMappedLocations.includes(requested);
+      const cloverOn = world.cloverEnabled && world.cloverConnected && world.cloverMappedLocations.includes(requested);
+      const activeProviders = [...(squareOn ? ["square"] : []), ...(cloverOn ? ["clover"] : [])];
+      return json(route, { locationId: requested, activeProviders, status: activeProviders.length > 1 ? "conflict" : activeProviders[0] ?? "unconnected", canManage: true });
+    }
     if (pathname === "/api/integrations/square/status") {
       world.squareRequests += 1;
       if (world.failSquareStatus) return json(route, { error: "Square status is unavailable." }, 503);
@@ -67,6 +77,11 @@ async function install(page: Page, world: World) {
     if (pathname === "/api/integrations/clover/status") {
       if (!world.cloverEnabled) return json(route, { enabled: false, connection: null });
       return json(route, { enabled: true, catalogEnabled: true, mappingEnabled: true, connection: { environment: "sandbox", region: "north_america", merchantName: "Sandbox Cafe", status: world.cloverConnected ? "connected" : "disconnected" } });
+    }
+    if (pathname === "/api/integrations/clover/location-mapping" && method === "DELETE") {
+      if (world.failUnmap) { world.failUnmap = false; return json(route, { error: "Server unavailable" }, 500); }
+      world.cloverMappedLocations = world.cloverMappedLocations.filter((id) => id !== current.id);
+      return json(route, { ok: true });
     }
     if (pathname === "/api/integrations/clover/mappings") {
       const mapped = world.cloverMappedLocations.includes(current.id);
@@ -140,12 +155,44 @@ for (const viewport of VIEWPORTS) {
       await expectNoOverflow(page);
     });
 
+    test("owner resolves a conflict by explicitly unmapping Clover (cancel, failure, retry, re-resolve)", async ({ page }) => {
+      const world = newWorld({ squareConnected: true, squareMappedLocations: [7], cloverConnected: true, cloverMappedLocations: [7], failUnmap: true });
+      await install(page, world);
+      await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "Unmap Clover from Queen St Cafe" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("cannot be undone");
+      await expectNoOverflow(page);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      expect(world.mutations).toEqual([]);
+      await page.getByRole("button", { name: "Unmap Clover from Queen St Cafe" }).click();
+      await page.getByRole("button", { name: "Unmap Clover", exact: true }).click();
+      await expect(page.getByText(/Clover was not unmapped\./)).toBeVisible();
+      expect(world.cloverMappedLocations).toEqual([7]);
+      await page.getByRole("button", { name: "Retry unmap" }).click();
+      await expect(page).toHaveURL(/\/app\/pos\/square$/);
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
+      expect(world.mutations).toEqual(["DELETE /api/integrations/clover/location-mapping", "DELETE /api/integrations/clover/location-mapping"]);
+      await expectNoOverflow(page);
+    });
+
     test("status failure shows a retryable fail-safe state, then recovers", async ({ page }) => {
       const world = newWorld({ squareConnected: true, squareMappedLocations: [7], failSquareStatus: true });
       await install(page, world);
       await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("alert")).toContainText("could not confirm");
       world.failSquareStatus = false;
+      await page.getByRole("button", { name: "Retry" }).click();
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
+    });
+
+    test("authoritative location-status failure fails closed (no workspace), then recovers on retry", async ({ page }) => {
+      const world = newWorld({ squareConnected: true, squareMappedLocations: [7], failLocationStatus: true });
+      await install(page, world);
+      await page.goto("/app/pos", { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("alert")).toContainText("could not confirm");
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toHaveCount(0);
+      world.failLocationStatus = false;
       await page.getByRole("button", { name: "Retry" }).click();
       await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
     });

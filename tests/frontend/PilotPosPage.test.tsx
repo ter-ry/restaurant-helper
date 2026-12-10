@@ -3,13 +3,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotLegacySquareRedirect, PilotPosCloverRoute, PilotPosEntry, PilotPosLayout, PilotPosSquareRoute } from "../../src/pilot/PilotPosPage";
+import { PilotApiError } from "../../src/pilot/pilotApi";
 import { resolvePosProvider } from "../../src/pilot/pos/posProvider";
 
-const session = vi.hoisted(() => ({ locationId: 1 as number | null, modules: ["SQUARE_INTEGRATION"] as string[] }));
+const session = vi.hoisted(() => ({ locationId: 1 as number | null, modules: ["SQUARE_INTEGRATION"] as string[], role: "owner" as string }));
 const api = vi.hoisted(() => ({
   fetchPilotSquareStatus: vi.fn(),
   fetchPilotCloverStatus: vi.fn(),
   fetchPilotCloverMappings: vi.fn(),
+  fetchPilotPosLocationStatus: vi.fn(),
+  deletePilotCloverLocationMapping: vi.fn(),
 }));
 
 vi.mock("../../src/pilot/pilotApi", async () => {
@@ -19,6 +22,7 @@ vi.mock("../../src/pilot/pilotApi", async () => {
 vi.mock("../../src/pilot/PilotSessionProvider", () => ({
   usePilotSession: () => ({
     user: { id: 1 },
+    membershipRole: session.role,
     organization: { id: 7, name: "Org" },
     enabledModuleKeys: session.modules,
     locations: [{ id: 1, name: "King West" }, { id: 2, name: "Queen East" }],
@@ -58,18 +62,41 @@ function renderAt(path: string) {
 beforeEach(() => {
   session.locationId = 1;
   session.modules = ["SQUARE_INTEGRATION"];
+  session.role = "owner";
   Object.values(api).forEach((m) => m.mockReset());
   api.fetchPilotSquareStatus.mockResolvedValue({ connection: null });
   api.fetchPilotCloverStatus.mockResolvedValue({ enabled: false, connection: null });
   api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: null, menuMappings: [] });
+  // Default authoritative answer is derived from the legacy fixtures so existing scenarios stay meaningful.
+  api.fetchPilotPosLocationStatus.mockImplementation(async (locationId: number) => {
+    const peek = async (fn: ReturnType<typeof vi.fn>, ...args: unknown[]): Promise<any> => { try { const impl = fn.getMockImplementation() as ((...a: unknown[]) => unknown) | undefined; return await impl?.(...args); } catch { return null; } };
+    const sq = await peek(api.fetchPilotSquareStatus);
+    const cl = await peek(api.fetchPilotCloverStatus);
+    const squareOn = sq?.connection?.status === "connected" && (sq.connection.locations ?? []).some((l: { mappings: Array<{ restaurantLocationId: number }> }) => l.mappings.some((m) => m.restaurantLocationId === locationId));
+    const maps = cl?.connection?.status === "connected" ? await peek(api.fetchPilotCloverMappings, 7, locationId) : null;
+    const cloverOn = Boolean(maps?.locationMapping);
+    const activeProviders = [...(squareOn ? ["square"] : []), ...(cloverOn ? ["clover"] : [])];
+    return { locationId, activeProviders, status: activeProviders.length > 1 ? "conflict" : activeProviders[0] ?? "unconnected", canManage: session.role === "owner" };
+  });
 });
 
-describe("resolvePosProvider", () => {
-  it("requires both a connected connection and a mapping to this location", () => {
-    const base = { locationId: 1, clover: { enabled: false, restricted: false, connection: null, locationMapped: false } };
-    expect(resolvePosProvider({ ...base, squareConnection: { status: "connected", locations: [{ mappings: [{ restaurantLocationId: 2 }] }] } }).kind).toBe("unconnected");
-    expect(resolvePosProvider({ ...base, squareConnection: { status: "revoked", locations: [{ mappings: [{ restaurantLocationId: 1 }] }] } }).kind).toBe("unconnected");
-    expect(resolvePosProvider({ ...base, squareConnection: { status: "connected", locations: [{ mappings: [{ restaurantLocationId: 1 }] }] } }).kind).toBe("square");
+describe("resolvePosProvider (server-authoritative, fail closed)", () => {
+  const base = { locationId: 1, squareConnection: { status: "connected" }, clover: { enabled: true, restricted: false, connection: { status: "connected" } } };
+  const st = (activeProviders: string[], status: string, over: Record<string, unknown> = {}) => ({ locationId: 1, activeProviders, status, canManage: true, ...over });
+  it("takes the provider only from the server answer", () => {
+    expect(resolvePosProvider({ ...base, locationStatus: st([], "unconnected") }).kind).toBe("unconnected");
+    expect(resolvePosProvider({ ...base, locationStatus: st(["square"], "square") }).kind).toBe("square");
+    expect(resolvePosProvider({ ...base, locationStatus: st(["clover"], "clover") }).kind).toBe("clover");
+    expect(resolvePosProvider({ ...base, locationStatus: st(["square", "clover"], "conflict") }).kind).toBe("conflict");
+    expect(resolvePosProvider({ ...base, locationStatus: st([], "unconnected", { canManage: false }) }).canManage).toBe(false);
+  });
+  it("throws on unknown provider, inconsistent status, mismatched location or duplicate providers", () => {
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["toast"], "toast") })).toThrow();
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["square"], "clover") })).toThrow();
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["square", "clover"], "square") })).toThrow();
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["square"], "square", { locationId: 2 }) })).toThrow();
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["square", "square"], "conflict") })).toThrow();
+    expect(() => resolvePosProvider({ ...base, locationStatus: st(["square"], "unconnected") })).toThrow();
   });
 });
 
@@ -316,5 +343,162 @@ describe("provider-neutral POS access (Square module is not required for Clover)
     renderAt("/app/square?x=1");
     expect(await screen.findByText("Square workspace")).toBeVisible();
     expect(screen.getByTestId("where")).toHaveTextContent("/app/pos/square?x=1");
+  });
+});
+
+describe("conflict recovery (owner-only explicit Clover unmap)", () => {
+  const setConflict = () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+    api.fetchPilotCloverMappings.mockResolvedValue({ enabled: true, locationMapping: { id: 1 }, menuMappings: [] });
+    api.fetchPilotPosLocationStatus.mockImplementation(async (locationId: number) => ({ locationId, activeProviders: ["square", "clover"], status: "conflict", canManage: session.role === "owner" }));
+  };
+  const serverNow = (providers: string[]) => api.fetchPilotPosLocationStatus.mockImplementation(async (locationId: number) => ({ locationId, activeProviders: providers, status: providers.length > 1 ? "conflict" : providers[0] ?? "unconnected", canManage: true }));
+
+  it("never calls the server until the owner confirms, and Cancel leaves everything unchanged", async () => {
+    setConflict();
+    renderAt("/app/pos");
+    fireEvent.click(await screen.findByRole("button", { name: "Unmap Clover from King West" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("cannot be undone");
+    expect(dialog).toHaveTextContent("not restored");
+    expect(dialog).toHaveTextContent("King West");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.deletePilotCloverLocationMapping).not.toHaveBeenCalled();
+    expect(screen.getByText("Conflicting point-of-sale setup")).toBeVisible();
+  });
+
+  it("locks against double submit, then re-resolves from the server and lands in the Square workspace", async () => {
+    setConflict();
+    let release: () => void = () => {};
+    api.deletePilotCloverLocationMapping.mockReturnValue(new Promise<{ ok: true }>((r) => { release = () => r({ ok: true }); }));
+    renderAt("/app/pos");
+    fireEvent.click(await screen.findByRole("button", { name: "Unmap Clover from King West" }));
+    const confirm = screen.getByRole("button", { name: "Unmap Clover" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByRole("button", { name: "Unmapping…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(api.deletePilotCloverLocationMapping).toHaveBeenCalledTimes(1);
+    expect(api.deletePilotCloverLocationMapping).toHaveBeenCalledWith(7, 1);
+    // Authoritative state after success: Clover is no longer mapped.
+    serverNow(["square"]);
+    release();
+    expect(await screen.findByText("Square workspace")).toBeVisible();
+    expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/app\/pos\/square$/);
+  });
+
+  it("shows a failure, keeps the conflict, and allows a retry that succeeds", async () => {
+    setConflict();
+    api.deletePilotCloverLocationMapping.mockRejectedValueOnce(new Error("Server unavailable"));
+    renderAt("/app/pos");
+    fireEvent.click(await screen.findByRole("button", { name: "Unmap Clover from King West" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unmap Clover" }));
+    expect(await screen.findByText(/Clover was not unmapped\. Server unavailable/)).toBeVisible();
+    expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(1);
+    api.deletePilotCloverLocationMapping.mockResolvedValue({ ok: true });
+    serverNow(["square"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry unmap" }));
+    expect(await screen.findByText("Square workspace")).toBeVisible();
+    expect(api.deletePilotCloverLocationMapping).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays on the conflict screen if the server still reports both providers after success", async () => {
+    setConflict();
+    api.deletePilotCloverLocationMapping.mockResolvedValue({ ok: true });
+    renderAt("/app/pos");
+    fireEvent.click(await screen.findByRole("button", { name: "Unmap Clover from King West" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unmap Clover" }));
+    await waitFor(() => expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Conflicting point-of-sale setup")).toBeVisible();
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+  });
+
+  it("gives non-owners owner-contact guidance and no unmap control", async () => {
+    session.role = "manager";
+    setConflict();
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-conflict-nonowner")).toHaveTextContent("Only the account owner");
+    expect(screen.queryByRole("button", { name: /Unmap Clover/ })).not.toBeInTheDocument();
+    expect(api.deletePilotCloverLocationMapping).not.toHaveBeenCalled();
+  });
+  it("uses the server's canManage, not the local role, for the unmap control", async () => {
+    session.role = "owner";
+    setConflict();
+    api.fetchPilotPosLocationStatus.mockImplementation(async (locationId: number) => ({ locationId, activeProviders: ["square", "clover"], status: "conflict", canManage: false }));
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-conflict-nonowner")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Unmap Clover/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("authoritative location-status contract", () => {
+  it("requests the status for the selected location", async () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([2]));
+    session.locationId = 2;
+    renderAt("/app/pos");
+    expect(await screen.findByText("Square workspace")).toBeVisible();
+    expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledWith(2);
+  });
+
+  it.each([
+    ["unauthorized (403)", () => Object.assign(new PilotApiError("Forbidden", 403), {})],
+    ["unknown location (404)", () => new PilotApiError("Location not found.", 404)],
+    ["server error (500)", () => new PilotApiError("boom", 500)],
+  ])("fails closed on %s: no workspace, retry offered", async (_n, make) => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    api.fetchPilotPosLocationStatus.mockRejectedValue(make());
+    renderAt("/app/pos");
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not confirm");
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry/ })).toBeVisible();
+  });
+
+  it("fails closed when the server answers for a different location or an unknown provider", async () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    api.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 2, activeProviders: ["square"], status: "square", canManage: true });
+    renderAt("/app/pos");
+    expect(await screen.findByRole("alert")).toHaveTextContent("unrecognised");
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+  });
+
+  it("does not let Square-looking org state bypass a server-reported conflict or unconnected answer", async () => {
+    api.fetchPilotSquareStatus.mockResolvedValue(squareConn([1]));
+    api.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 1, activeProviders: [], status: "unconnected", canManage: true });
+    renderAt("/app/pos");
+    expect(await screen.findByText("Connect your point-of-sale")).toBeVisible();
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+  });
+
+  it("ignores a stale response for a previous location after switching", async () => {
+    let releaseOld: (v: unknown) => void = () => {};
+    api.fetchPilotPosLocationStatus.mockImplementationOnce(() => new Promise((r) => { releaseOld = r; }));
+    const view = renderAt("/app/pos");
+    session.locationId = 2;
+    api.fetchPilotPosLocationStatus.mockImplementation(async (locationId: number) => ({ locationId, activeProviders: ["clover"], status: "clover", canManage: true }));
+    api.fetchPilotCloverStatus.mockResolvedValue(cloverStatus(true));
+    view.rerender(
+      <MemoryRouter initialEntries={["/app/pos"]}>
+        <Where />
+        <Routes><Route path="/app/pos" element={<PilotPosLayout />}><Route index element={<PilotPosEntry />} /><Route path="clover" element={<PilotPosCloverRoute />} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Clover connection panel")).toBeVisible();
+    releaseOld({ locationId: 1, activeProviders: ["square"], status: "square", canManage: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Square workspace")).not.toBeInTheDocument();
+    expect(screen.getByText("Clover connection panel")).toBeVisible();
+  });
+
+  it("shows a stable restricted state (no redirect loop) when the server reports Clover but Clover status is 403", async () => {
+    api.fetchPilotCloverStatus.mockRejectedValue(new PilotApiError("Forbidden", 403));
+    api.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 1, activeProviders: ["clover"], status: "clover", canManage: false });
+    renderAt("/app/pos");
+    expect(await screen.findByTestId("pos-workspace-restricted")).toHaveTextContent("uses Clover");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/app\/pos$/);
+    expect(screen.queryByText("Clover connection panel")).not.toBeInTheDocument();
+    expect(api.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(1);
   });
 });

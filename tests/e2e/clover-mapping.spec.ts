@@ -59,6 +59,7 @@ async function installWorld(page: Page, world: World) {
       const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: LOCATIONS[0], membershipRole: "owner", enabledModuleKeys: MODULES };
       return json(route, { organizations: [{ organization: ORG, membershipRole: "owner", selected: true }], currentOrganizationId: ORG.id, currentMembershipId: 1, currentLocationId: 7, currentOrganization: bundle, ...bundle });
     }
+    if (pathname === "/api/pilot/pos/location-status") return json(route, { locationId: Number(new URL(request.url()).searchParams.get("locationId")), activeProviders: ["clover"], status: "clover", canManage: true });
     if (pathname === "/api/integrations/square/status") return json(route, { connection: null });
     if (pathname === "/api/integrations/square/catalog-mappings") return json(route, { mappings: [], unmappedVariations: [], mappingCoverage: null });
     if (pathname === "/api/pilot/menu-costing") return json(route, { menuItems: MENU, ingredients: [], summary: {} });

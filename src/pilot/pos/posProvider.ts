@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { CustomerApiError } from "../../lib/customerAuth";
-import { PilotApiError, fetchPilotCloverMappings, fetchPilotCloverStatus, fetchPilotSquareStatus } from "../pilotApi";
+import { PilotApiError, fetchPilotCloverStatus, fetchPilotPosLocationStatus, fetchPilotSquareStatus, type PilotPosLocationStatus } from "../pilotApi";
 import { usePilotSession } from "../PilotSessionProvider";
 
 /**
  * Per-location POS provider resolution for the provider-neutral /app/pos entry.
  *
- * Mirrors the backend rule in backend/pos_provider.py (PR #215): a provider is "active" for a
- * restaurant location only when its organization connection is `connected` AND the provider has a
- * location mapping to that restaurant location. This module only reads existing status/mapping
- * endpoints; it never connects, disconnects or switches a provider.
+ * The provider for a location comes only from the server (GET /api/pilot/pos/location-status, which
+ * applies the backend rule in backend/pos_provider.py): no client-side inference. Any error,
+ * unauthorized, unknown/mismatched location or inconsistent answer fails closed. Org-level
+ * Square/Clover status is read only for onboarding copy. Nothing here connects, disconnects or switches a provider.
  */
 export type PosProviderKind = "square" | "clover" | "unconnected" | "conflict";
 
@@ -26,31 +26,42 @@ export interface PosProviderResolution {
   /** Clover status is owner-only; true when the signed-in user cannot read it. */
   cloverRestricted: boolean;
   cloverOrgConnected: boolean;
+  /** Server-authoritative: this user may resolve a conflict (owner) at this location. */
+  canManage: boolean;
 }
 
 export interface PosProviderInputs {
   locationId: number;
   squareModuleEnabled?: boolean;
-  squareConnection: { status: string; locations?: Array<{ mappings: Array<{ restaurantLocationId: number }> }> } | null;
-  clover: { enabled: boolean; restricted: boolean; connection: { status: string } | null; locationMapped: boolean };
+  /** Authoritative per-location answer from GET /api/pilot/pos/location-status. */
+  locationStatus: PilotPosLocationStatus;
+  squareConnection: { status: string } | null;
+  clover: { enabled: boolean; restricted: boolean; connection: { status: string } | null };
 }
 
+const KNOWN_PROVIDERS = ["square", "clover"];
+
+/**
+ * Derives the provider from the server's per-location answer and fails closed (throws) on anything
+ * unknown, inconsistent or addressed to another location. Connection flags only drive onboarding copy.
+ */
 export function resolvePosProvider(input: PosProviderInputs): PosProviderResolution {
-  const squareConnected = input.squareConnection?.status === "connected";
-  const squareActive =
-    squareConnected &&
-    (input.squareConnection?.locations ?? []).some((loc) => loc.mappings.some((m) => m.restaurantLocationId === input.locationId));
-  const cloverConnected = Boolean(input.clover.enabled && input.clover.connection?.status === "connected");
-  const cloverActive = cloverConnected && input.clover.locationMapped;
-  const kind: PosProviderKind = squareActive && cloverActive ? "conflict" : squareActive ? "square" : cloverActive ? "clover" : "unconnected";
+  const s = input.locationStatus;
+  const providers = Array.isArray(s.activeProviders) ? s.activeProviders : null;
+  if (!s || s.locationId !== input.locationId || !providers || providers.some((p) => !KNOWN_PROVIDERS.includes(p)) || new Set(providers).size !== providers.length) {
+    throw new Error("The server returned an unrecognised point-of-sale status for this location.");
+  }
+  const expected: PosProviderKind = providers.length > 1 ? "conflict" : providers.length === 1 ? (providers[0] as PosProviderKind) : "unconnected";
+  if (s.status !== expected) throw new Error("The server returned an inconsistent point-of-sale status for this location.");
   return {
-    kind,
+    kind: expected,
     locationId: input.locationId,
     squareModuleEnabled: input.squareModuleEnabled ?? true,
-    squareOrgConnected: squareConnected,
+    squareOrgConnected: input.squareConnection?.status === "connected",
     cloverAvailable: input.clover.enabled,
     cloverRestricted: input.clover.restricted,
-    cloverOrgConnected: cloverConnected,
+    cloverOrgConnected: Boolean(input.clover.enabled && input.clover.connection?.status === "connected"),
+    canManage: s.canManage === true,
   };
 }
 
@@ -84,7 +95,8 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
     }
     setState({ status: "loading" });
     try {
-      const [square, cloverStatus] = await Promise.all([
+      const [serverStatus, square, cloverStatus] = await Promise.all([
+        fetchPilotPosLocationStatus(locationId),
         // POS access is provider-neutral: without the Square module Square is simply "not available" and is never
         // queried, while Clover keeps its own allowlist/role checks on the server.
         squareModuleEnabled
@@ -107,13 +119,6 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
           },
         ),
       ]);
-      let locationMapped = false;
-      // Mapping reads are feature-gated (404 when off); without them a location cannot be confirmed as Clover.
-      const cloverConnected = cloverStatus.status?.enabled && cloverStatus.status.connection?.status === "connected" && cloverStatus.status.mappingEnabled;
-      if (cloverConnected) {
-        const mappings = await fetchPilotCloverMappings(organizationId, locationId);
-        locationMapped = Boolean(mappings.locationMapping);
-      }
       if (requestId.current !== id) return;
       setState({
         status: "ready",
@@ -121,12 +126,12 @@ export function usePosProvider(): PosProviderState & { reload: () => void } {
         resolution: resolvePosProvider({
           locationId,
           squareModuleEnabled,
+          locationStatus: serverStatus,
           squareConnection: square,
           clover: {
             enabled: Boolean(cloverStatus.status?.enabled),
             restricted: cloverStatus.restricted,
             connection: cloverStatus.status?.connection ?? null,
-            locationMapped,
           },
         }),
       });

@@ -5,15 +5,17 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
 import { PilotCloverConnection } from "./PilotCloverConnection";
+import { PosConflictRecovery } from "./pos/PosConflictRecovery";
 import { PilotSquarePage } from "./PilotSquarePage";
 import { usePilotSession } from "./PilotSessionProvider";
 import { usePosProvider, type PosProviderResolution } from "./pos/posProvider";
 
-type PosContext = { resolution: PosProviderResolution };
+type PosContext = { resolution: PosProviderResolution; reload: () => void };
 
 function usePosResolution() {
   return useOutletContext<PosContext>().resolution;
 }
+
 
 /** Resolves the active POS provider once for the selected location, then renders the matching child route. */
 export function PilotPosLayout() {
@@ -46,18 +48,30 @@ export function PilotPosLayout() {
       </Card>
     );
   }
-  return <Outlet context={{ resolution: state.resolution } satisfies PosContext} />;
+  return <Outlet context={{ resolution: state.resolution, reload: state.reload } satisfies PosContext} />;
 }
 
 const cardLink = "inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-ink bg-ink px-4 py-2 text-sm font-semibold text-white shadow-soft transition";
 
 /** /app/pos: forwards to the provider workspace, or shows onboarding / conflict. */
 export function PilotPosEntry() {
-  const resolution = usePosResolution();
-  const { currentLocation } = usePilotSession();
+  const { resolution, reload } = useOutletContext<PosContext>();
+  const { currentLocation, organization } = usePilotSession();
   const routerLocation = useLocation();
   const carry = `${routerLocation.search}${routerLocation.hash}`;
 
+  // The server says this location uses a provider whose workspace this user cannot open (e.g. Clover for a
+  // manager, or Square without the module). Keep the provider identity, show a stable state, never redirect-loop.
+  if ((resolution.kind === "square" && !resolution.squareModuleEnabled) || (resolution.kind === "clover" && !resolution.cloverAvailable)) {
+    const provider = resolution.kind === "clover" ? "Clover" : "Square";
+    return (
+      <Card className="workspace-card" data-testid="pos-workspace-restricted">
+        <h1 className="text-xl font-bold text-ink">POS</h1>
+        <p className="mt-2 text-sm leading-6 text-muted">{currentLocation?.name ?? "This location"} uses {provider}, but you do not have access to its workspace. {provider === "Clover" ? "Clover setup is managed by the organization owner. Ask them for access." : "Ask your organization owner to enable it for your account."}</p>
+        <Link className={`${cardLink} mt-4`} to="/app/dashboard">Back to dashboard</Link>
+      </Card>
+    );
+  }
   if (resolution.kind === "square") return <Navigate to={`/app/pos/square${carry}`} replace />;
   if (resolution.kind === "clover") return <Navigate to={`/app/pos/clover${carry}`} replace />;
   // A Clover-initiated launch must reach Clover setup even before this location is mapped.
@@ -92,7 +106,9 @@ export function PilotPosEntry() {
         <div role="alert" className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Conflicting point-of-sale setup</p>
           <p className="mt-1">Both Square and Clover are connected and mapped to {name}. A location can use only one point-of-sale provider, so Flowtally is not showing either workspace. Nothing was disconnected or changed.</p>
-          <p className="mt-2">Ask the account owner to disconnect the provider this location no longer uses, then reload this page.</p>
+          {organization && currentLocation ? (
+            <PosConflictRecovery organizationId={organization.id} locationId={currentLocation.id} locationName={name} isOwner={resolution.canManage} onResolved={reload} />
+          ) : null}
         </div>
       </Card>
     );
