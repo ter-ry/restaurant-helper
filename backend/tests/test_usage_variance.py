@@ -1,0 +1,295 @@
+"""Provider-neutral Usage & Variance contract (#439), SQLite acceptance.
+
+Hand-computed fixture (America/Toronto, UTC-4 in August). Window = 2026-08-08 (04:00Z .. 04:00Z next day).
+Latte: 0.018 kg beans + 0.25 L milk per drink; 10 lattes -> beans 0.1800 kg, milk 2.5000 L theoretical.
+Counts: beans opening 5.0000 kg (08-07 12:00Z), closing 4.7000 kg (08-09 03:00Z), no other movements
+-> actual 5.0 - 4.7 = 0.3000 kg; variance 0.3000 - 0.1800 = 0.1200 kg = 66.7 %.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+
+from backend.extensions import db
+from backend.models import (
+    AuditEvent, CloverConnection, CloverLocationMapping, CloverShadowOrder, CloverShadowOrderLine,
+    CloverShadowOrderLineInventoryConsumption, InventoryItem, InventoryMovement, MenuItem, Recipe, RecipeIngredient,
+    RestaurantLocation, SquareCatalogMapping, SquareCatalogObject, SquareConnection, SquareLocation,
+    SquareLocationMapping, SquareOrder, SquareOrderLine, StockCountSession, StockCountSessionLine, User,
+)
+from backend.seed import LOCAL_OWNER_EMAIL
+from backend.tests.conftest import make_operational_organization
+from backend.tests.test_menu_costing_api import login, select_org
+from backend.tests.test_square_integration import configure_square
+
+MODULES = ("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING", "SQUARE_INTEGRATION")
+Q = {"startDate": "2026-08-08", "endDate": "2026-08-08"}
+IN_WINDOW = datetime(2026, 8, 8, 16, 0, tzinfo=timezone.utc)
+
+
+def _cafe(name="UV Cafe", modules=MODULES, role="owner"):
+    owner = User.query.filter_by(email=LOCAL_OWNER_EMAIL).first()
+    org = make_operational_organization(owner, name=f"{name} {uuid4().hex[:6]}", location_name="Queen", enabled_modules=modules, role=role)
+    loc = RestaurantLocation.query.filter_by(organization_id=org.id).first()
+    beans = InventoryItem(organization_id=org.id, location_id=loc.id, name="Espresso Beans", normalized_name=f"b-{uuid4().hex[:6]}", stock_unit="kg", current_on_hand=Decimal("5"), average_unit_cost=Decimal("18"))
+    milk = InventoryItem(organization_id=org.id, location_id=loc.id, name="Whole Milk", normalized_name=f"m-{uuid4().hex[:6]}", stock_unit="L", current_on_hand=Decimal("50"), average_unit_cost=Decimal("1.6"))
+    db.session.add_all([beans, milk])
+    recipe = Recipe(organization_id=org.id, location_id=loc.id, name="Latte", normalized_name=f"l-{uuid4().hex[:6]}", yield_quantity=Decimal("1"))
+    db.session.add(recipe)
+    db.session.flush()
+    db.session.add_all([
+        RecipeIngredient(organization_id=org.id, recipe_id=recipe.id, inventory_item_id=beans.id, quantity_required=Decimal("0.018"), unit="kg"),
+        RecipeIngredient(organization_id=org.id, recipe_id=recipe.id, inventory_item_id=milk.id, quantity_required=Decimal("0.25"), unit="L"),
+    ])
+    menu = MenuItem(organization_id=org.id, location_id=loc.id, recipe_id=recipe.id, name="Latte", normalized_name=f"l-{uuid4().hex[:6]}", selling_price=Decimal("5"))
+    db.session.add(menu)
+    db.session.commit()
+    return org, loc, beans, milk, menu
+
+
+def _square(org, loc, menu, *, lattes="10", extra_unmapped="0", ordered_at=IN_WINDOW):
+    conn = SquareConnection(organization_id=org.id, environment="sandbox", square_merchant_id="m", status="connected", sync_status="idle")
+    db.session.add(conn)
+    db.session.flush()
+    sq = SquareLocation(square_connection_id=conn.id, square_location_id="LOC-1", name="Front", status="active", raw_payload_json={"id": "LOC-1"})
+    db.session.add(sq)
+    db.session.flush()
+    db.session.add(SquareLocationMapping(square_location_id=sq.id, restaurant_location_id=loc.id))
+    var = SquareCatalogObject(square_connection_id=conn.id, square_object_id="VAR-L", object_type="ITEM_VARIATION", version=1, is_deleted=False, raw_payload_json={"id": "VAR-L"})
+    db.session.add(var)
+    db.session.flush()
+    db.session.add(SquareCatalogMapping(square_catalog_object_id=var.id, mapping_type="menu_item", flowtally_entity_type="menu_item", flowtally_entity_id=str(menu.id), status="mapped"))
+    for idx, (variation, qty) in enumerate([("VAR-L", lattes), ("VAR-UNKNOWN", extra_unmapped)]):
+        if Decimal(qty) == 0:
+            continue
+        order = SquareOrder(square_connection_id=conn.id, square_order_id=f"O-{idx}", square_location_id="LOC-1", restaurant_location_id=loc.id, order_state="COMPLETED", currency="CAD",
+                            gross_amount=Decimal("0"), discount_amount=Decimal("0"), tax_amount=Decimal("0"), tip_amount=Decimal("0"), refund_amount=Decimal("0"), net_amount=Decimal("0"),
+                            item_quantity=Decimal(qty), line_count=1, ordered_at=ordered_at, closed_at=ordered_at, raw_payload_json={})
+        db.session.add(order)
+        db.session.flush()
+        db.session.add(SquareOrderLine(order=order, line_uid=f"l{idx}", line_index=0, square_item_variation_id=variation, name="Latte", quantity=Decimal(qty), gross_amount=Decimal("0"),
+                                       discount_amount=Decimal("0"), tax_amount=Decimal("0"), tip_amount=Decimal("0"), net_amount=Decimal("0"), raw_payload_json={}))
+    db.session.commit()
+    return conn
+
+
+def _counts(org, loc, item, opening, closing):
+    for completed, qty in ((datetime(2026, 8, 7, 12, 0, tzinfo=timezone.utc), opening), (datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc), closing)):
+        s = StockCountSession(organization_id=org.id, location_id=loc.id, status="Completed", completed_at=completed)
+        db.session.add(s)
+        db.session.flush()
+        db.session.add(StockCountSessionLine(session_id=s.id, inventory_item_id=item.id, line_index=0, item_name_snapshot=item.name, stock_unit_snapshot=item.stock_unit,
+                                             expected_quantity=Decimal(qty), counted_quantity=Decimal(qty), resulting_quantity=Decimal(qty), status="counted"))
+    db.session.commit()
+
+
+def _clover(org, loc, *, status="connected", with_mapping=True):
+    conn = CloverConnection(organization_id=org.id, environment="sandbox", merchant_id=f"m-{uuid4().hex[:5]}", status=status, access_token_ciphertext="x")
+    db.session.add(conn)
+    db.session.flush()
+    if with_mapping:
+        db.session.add(CloverLocationMapping(clover_connection_id=conn.id, organization_id=org.id, restaurant_location_id=loc.id, clover_merchant_id=conn.merchant_id))
+    db.session.commit()
+    return conn
+
+
+def _clover_sale(org, loc, conn, item, qty="0.1800", *, closed=IN_WINDOW, status="paid", raw=None):
+    order = CloverShadowOrder(organization_id=org.id, clover_connection_id=conn.id, restaurant_location_id=loc.id, clover_merchant_id=conn.merchant_id, clover_order_id=f"c-{uuid4().hex[:6]}",
+                              normalized_status=status, requires_review=False, source_closed_at=closed, raw_payload_json=raw or {})
+    db.session.add(order)
+    db.session.flush()
+    line = CloverShadowOrderLine(organization_id=org.id, restaurant_location_id=loc.id, shadow_order_id=order.id, clover_line_item_id=f"cl-{uuid4().hex[:6]}", clover_item_id="i", name="Latte",
+                                 quantity=Decimal("10"), mapping_status="mapped",
+                                 recipe_preview_json={"flowtallyMenuItemName": "Latte", "ingredients": [{"inventoryItemId": item.id, "quantity": qty, "unit": item.stock_unit, "name": item.name}]})
+    db.session.add(line)
+    db.session.flush()
+    db.session.add(CloverShadowOrderLineInventoryConsumption(organization_id=org.id, location_id=loc.id, clover_shadow_order_line_id=line.id, inventory_item_id=item.id,
+                                                             applied_quantity=-Decimal(qty), unit_cost_snapshot=Decimal("18")))
+    db.session.commit()
+
+
+def _get(client, loc, **extra):
+    return client.get("/api/pilot/usage-variance", query_string={"locationId": loc.id, **Q, **extra})
+
+
+def _row(body, name):
+    return next(r for r in body["rows"] if r["name"] == name)
+
+
+@pytest.fixture()
+def session(app, client):
+    configure_square(app)
+    app.config["CLOVER_ENABLED"] = True
+    login(client)
+    return client
+
+
+def test_square_verified_theoretical_without_counts_has_no_variance(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert (body["status"], body["provider"], body["coverage"]["state"]) == ("ok", "square", "verified")
+    assert _row(body, "Espresso Beans")["theoreticalUsage"] == "0.1800"
+    assert _row(body, "Whole Milk")["theoreticalUsage"] == "2.5000"
+    bean = _row(body, "Espresso Beans")
+    assert bean["actualUsage"] is None and bean["variance"] is None and bean["varianceUnavailableReason"] == "needs_two_completed_counts"
+    # kg and L are never merged into one total
+    assert {t["unit"]: t["theoreticalUsage"] for t in body["totalsByUnit"]} == {"kg": "0.1800", "L": "2.5000"} and body["mixedUnits"] is True
+
+
+def test_square_variance_computed_only_with_two_counts_and_verified_coverage(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    _counts(org, loc, beans, "5.0000", "4.7000")
+    select_org(session, org.id)
+    bean = _row(_get(session, loc).get_json(), "Espresso Beans")
+    assert (bean["actualUsage"], bean["variance"], bean["variancePercent"]) == ("0.3000", "0.1200", "66.7")
+    assert bean["countBasis"]["openingCountSessionId"] != bean["countBasis"]["closingCountSessionId"]
+
+
+def test_square_partial_coverage_suppresses_variance_but_keeps_actual(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu, extra_unmapped="4")
+    _counts(org, loc, beans, "5.0000", "4.7000")
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["coverage"]["state"] == "partial" and body["coverage"]["excludedUnits"] == "4.0000"
+    assert any(e["reason"] == "needs_mapping" for e in body["coverage"]["exceptions"])
+    bean = _row(body, "Espresso Beans")
+    assert bean["actualUsage"] == "0.3000" and bean["variance"] is None and bean["varianceUnavailableReason"] == "theoretical_usage_incomplete"
+
+
+def test_no_orders_is_not_a_verified_zero(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu, lattes="0", extra_unmapped="0")
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["status"] == "ok" and body["coverage"]["state"] == "no_sales_recorded" and body["rows"] == []
+
+
+def test_orders_outside_the_location_day_are_excluded(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu, ordered_at=datetime(2026, 8, 9, 4, 30, tzinfo=timezone.utc))  # 00:30 local on the 9th
+    select_org(session, org.id)
+    assert _get(session, loc).get_json()["coverage"]["state"] == "no_sales_recorded"
+
+
+def test_clover_ledger_usage_and_variance_parity(session):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans)
+    _counts(org, loc, beans, "5.0000", "4.7000")
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert (body["status"], body["provider"], body["coverage"]["state"]) == ("ok", "clover", "verified")
+    bean = _row(body, "Espresso Beans")
+    assert (bean["theoreticalUsage"], bean["actualUsage"], bean["variance"], bean["variancePercent"]) == ("0.1800", "0.3000", "0.1200", "66.7")
+
+
+def test_clover_refunded_order_makes_coverage_partial_without_variance(session):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans)
+    _clover_sale(org, loc, conn, beans, raw={"refunds": [{"id": "r"}]})
+    _counts(org, loc, beans, "5.0000", "4.7000")
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["coverage"]["state"] == "partial" and {"reason": "refund_present", "count": 1} in body["coverage"]["exceptions"]
+    assert _row(body, "Espresso Beans")["variance"] is None
+
+
+def test_clover_day_boundary_uses_location_timezone(session):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans, closed=datetime(2026, 8, 9, 3, 30, tzinfo=timezone.utc))   # 23:30 local, in the 8th
+    _clover_sale(org, loc, conn, beans, closed=datetime(2026, 8, 9, 4, 30, tzinfo=timezone.utc))   # 00:30 local, the 9th
+    select_org(session, org.id)
+    assert _row(_get(session, loc).get_json(), "Espresso Beans")["theoreticalUsage"] == "0.1800"
+
+
+def test_clover_flag_off_or_disconnected_fails_closed(session, app):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans)
+    select_org(session, org.id)
+    app.config["CLOVER_ENABLED"] = False
+    body = _get(session, loc).get_json()
+    assert (body["status"], body["reason"], body["rows"]) == ("unavailable", "clover_disabled", [])
+    app.config["CLOVER_ENABLED"] = True
+    conn.status = "revoked"
+    db.session.commit()
+    body = _get(session, loc).get_json()
+    assert body["status"] == "unconnected" and body["rows"] == []
+
+
+def test_both_providers_active_is_a_conflict_with_no_figures(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    _clover(org, loc)
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["status"] == "conflict" and sorted(body["activeProviders"]) == ["clover", "square"] and body["rows"] == [] and body["provider"] is None
+
+
+def test_unconnected_location(session):
+    org, loc, *_ = _cafe()
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["status"] == "unconnected" and body["rows"] == []
+
+
+def test_module_and_square_flag_denials(session, app):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "SQUARE_INTEGRATION"))
+    _square(org, loc, menu)
+    select_org(session, org.id)
+    assert _get(session, loc).get_json()["reason"] == "module_disabled:MENU_COSTING"
+    org2, loc2, _b, _m, menu2 = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    _square(org2, loc2, menu2)
+    select_org(session, org2.id)
+    assert _get(session, loc2).get_json()["reason"] == "module_disabled:SQUARE_INTEGRATION"
+    org3, loc3, _b, _m, menu3 = _cafe()
+    _square(org3, loc3, menu3)
+    select_org(session, org3.id)
+    app.config["SQUARE_ENABLED"] = False
+    assert _get(session, loc3).get_json()["reason"] == "square_unavailable"
+
+
+def test_cross_tenant_location_denied_and_manager_allowed(session):
+    org, loc, *_ = _cafe()
+    other, other_loc, *_ = _cafe("Other")
+    select_org(session, org.id)
+    assert _get(session, other_loc).status_code == 404
+    mgr_org, mgr_loc, *_ = _cafe("Mgr", role="manager")
+    select_org(session, mgr_org.id)
+    assert _get(session, mgr_loc).status_code == 200  # same operational.read set as Reports
+
+
+def test_invalid_periods_and_missing_dates(session):
+    org, loc, *_ = _cafe()
+    select_org(session, org.id)
+    assert session.get("/api/pilot/usage-variance", query_string={"locationId": loc.id}).status_code == 400
+    assert _get(session, loc, startDate="2026-08-09", endDate="2026-08-08").get_json()["reason"] == "invalid_period"
+    assert _get(session, loc, startDate="2026-01-01", endDate="2026-08-08").get_json()["reason"] == "period_too_long"
+
+
+def test_read_only_no_import_no_writes(session, monkeypatch):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    select_org(session, org.id)
+
+    def boom(*a, **k):
+        raise AssertionError("usage-variance must never trigger a live Square import")
+
+    monkeypatch.setattr("backend.square_integration.ensure_square_orders_fresh", boom)
+    before = (InventoryMovement.query.count(), AuditEvent.query.count(), SquareOrder.query.count(), beans.current_on_hand)
+    assert _get(session, loc).status_code == 200
+    db.session.expire_all()
+    assert (InventoryMovement.query.count(), AuditEvent.query.count(), SquareOrder.query.count(), InventoryItem.query.get(beans.id).current_on_hand) == before
+
+
+def test_legacy_square_usage_route_still_registered(app):
+    assert any(r.rule == "/api/integrations/square/usage" for r in app.url_map.iter_rules())
