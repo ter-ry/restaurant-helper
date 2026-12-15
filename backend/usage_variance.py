@@ -130,10 +130,11 @@ def _square(organization: Organization, location: RestaurantLocation, start: dat
     if not organization_has_enabled_module(organization.id, "SQUARE_INTEGRATION"):
         result.update(status="unavailable", reason="module_disabled:SQUARE_INTEGRATION")
         return result
-    report = _build_square_usage_report(organization, connection, location=location, start_at=start_at, end_at=end_at, exclusive_end=True)
+    diag: dict[str, Any] = {}
+    report = _build_square_usage_report(organization, connection, location=location, start_at=start_at, end_at=end_at, exclusive_end=True, diagnostics=diag)
     cov = report["coverage"]
     sold = Decimal(str(cov["totalSoldUnits"]))
-    incomplete_recipe = Decimal(str(cov.get("incompleteRecipeUnits", 0)))
+    incomplete_recipe = Decimal(str(diag.get("incompleteRecipeUnits", 0)))
     excluded = Decimal(str(cov["excludedUnmappedUnits"])) + Decimal(str(cov["excludedIncompleteUnits"])) + incomplete_recipe
     exceptions = []
     if cov["excludedUnmappedUnits"]:

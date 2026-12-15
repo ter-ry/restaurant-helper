@@ -645,6 +645,7 @@ def _build_square_usage_report(
     start_at: datetime,
     end_at: datetime,
     exclusive_end: bool = False,
+    diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current_location_ids = set(_current_square_location_ids(connection))
     square_location_ids = [
@@ -888,6 +889,8 @@ def _build_square_usage_report(
         if total_theoretical_usage > 0:
             total_discrepancy_percent = ((total_discrepancy / total_theoretical_usage) * Decimal("100")).quantize(Decimal("0.1"))
 
+    if diagnostics is not None:
+        diagnostics["incompleteRecipeUnits"] = incomplete_recipe_units
     return {
         "organizationId": organization.id,
         "locationId": location.id if location else None,
@@ -902,7 +905,6 @@ def _build_square_usage_report(
             "excludedUnmappedUnits": float(excluded_unmapped_units),
             "excludedIncompleteUnits": float(excluded_incomplete_units),
             "excludedCancelledUnits": float(excluded_cancelled_units),
-            "incompleteRecipeUnits": float(incomplete_recipe_units),
             "mappedSalesCoveragePercent": float(((mapped_sold_units / total_sold_units) * Decimal("100")).quantize(Decimal("0.1"))) if total_sold_units > 0 else 0,
             "calculableSalesCoveragePercent": float(((calculable_sold_units / total_sold_units) * Decimal("100")).quantize(Decimal("0.1"))) if total_sold_units > 0 else 0,
             "mappedVariationCount": len({line.square_item_variation_id for order in relevant_orders for line in order.lines if line.square_item_variation_id and line.square_item_variation_id not in unmapped_variations}),
