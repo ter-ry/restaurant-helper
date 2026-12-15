@@ -293,3 +293,41 @@ def test_read_only_no_import_no_writes(session, monkeypatch):
 
 def test_legacy_square_usage_route_still_registered(app):
     assert any(r.rule == "/api/integrations/square/usage" for r in app.url_map.iter_rules())
+
+
+def test_square_order_at_next_day_midnight_is_not_double_counted(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu, ordered_at=datetime(2026, 8, 9, 4, 0, tzinfo=timezone.utc))  # exactly 00:00 local on the 9th
+    select_org(session, org.id)
+    assert _get(session, loc).get_json()["coverage"]["state"] == "no_sales_recorded"
+    nxt = _get(session, loc, startDate="2026-08-09", endDate="2026-08-09").get_json()
+    assert _row(nxt, "Espresso Beans")["theoreticalUsage"] == "0.1800"
+
+
+def test_square_empty_recipe_or_skipped_ingredient_is_never_verified(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    _counts(org, loc, beans, "5.0000", "4.7000")
+    ing = RecipeIngredient.query.filter_by(inventory_item_id=milk.id).first()
+    ing.unit = "mL"  # unit mismatch -> ingredient skipped by the canonical resolver
+    db.session.commit()
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    assert body["coverage"]["state"] == "partial" and any(e["reason"] == "recipe_ingredients_incomplete" for e in body["coverage"]["exceptions"])
+    assert _row(body, "Espresso Beans")["variance"] is None
+    RecipeIngredient.query.filter_by(recipe_id=menu.recipe_id).delete()
+    db.session.commit()
+    assert _get(session, loc).get_json()["coverage"]["state"] == "partial"
+
+
+def test_clover_sold_units_include_unmapped_sales(session):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans)  # 10 covered drinks
+    order = CloverShadowOrder.query.first()
+    db.session.add(CloverShadowOrderLine(organization_id=org.id, restaurant_location_id=loc.id, shadow_order_id=order.id, clover_line_item_id="u1", clover_item_id="x", name="Mystery",
+                                         quantity=Decimal("4"), mapping_status="unmapped", recipe_preview_json={}))
+    db.session.commit()
+    select_org(session, org.id)
+    cov = _get(session, loc).get_json()["coverage"]
+    assert cov["state"] == "partial" and cov["soldUnits"] == "14.0000" and cov["calculableSoldUnits"] is None

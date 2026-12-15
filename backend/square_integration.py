@@ -644,6 +644,7 @@ def _build_square_usage_report(
     location: RestaurantLocation | None,
     start_at: datetime,
     end_at: datetime,
+    exclusive_end: bool = False,
 ) -> dict[str, Any]:
     current_location_ids = set(_current_square_location_ids(connection))
     square_location_ids = [
@@ -667,7 +668,7 @@ def _build_square_usage_report(
             SquareOrder.square_connection_id == connection.id,
             SquareOrder.ordered_at.is_not(None),
             SquareOrder.ordered_at >= start_at,
-            SquareOrder.ordered_at <= end_at,
+            (SquareOrder.ordered_at < end_at) if exclusive_end else (SquareOrder.ordered_at <= end_at),
         )
         .filter(SquareOrder.square_location_id.in_(square_location_ids))
         .options(selectinload(SquareOrder.lines))
@@ -706,6 +707,7 @@ def _build_square_usage_report(
     excluded_unmapped_units = Decimal("0")
     excluded_incomplete_units = Decimal("0")
     excluded_cancelled_units = Decimal("0")
+    incomplete_recipe_units = Decimal("0")
     unmapped_variations: dict[str, dict[str, Any]] = {}
     menu_item_contributions: dict[int, dict[str, Any]] = {}
     ingredient_aggregates: dict[int, dict[str, Any]] = {}
@@ -759,6 +761,8 @@ def _build_square_usage_report(
 
             mapped_sold_units += line_quantity
             calculable_sold_units += line_quantity
+            if resolution["warnings"] or not resolution["ingredients"]:
+                incomplete_recipe_units += line_quantity
             menu_item = resolution["menuItem"]
             recipe = resolution["recipe"]
             menu_item_entry = menu_item_contributions.setdefault(
@@ -898,6 +902,7 @@ def _build_square_usage_report(
             "excludedUnmappedUnits": float(excluded_unmapped_units),
             "excludedIncompleteUnits": float(excluded_incomplete_units),
             "excludedCancelledUnits": float(excluded_cancelled_units),
+            "incompleteRecipeUnits": float(incomplete_recipe_units),
             "mappedSalesCoveragePercent": float(((mapped_sold_units / total_sold_units) * Decimal("100")).quantize(Decimal("0.1"))) if total_sold_units > 0 else 0,
             "calculableSalesCoveragePercent": float(((calculable_sold_units / total_sold_units) * Decimal("100")).quantize(Decimal("0.1"))) if total_sold_units > 0 else 0,
             "mappedVariationCount": len({line.square_item_variation_id for order in relevant_orders for line in order.lines if line.square_item_variation_id and line.square_item_variation_id not in unmapped_variations}),

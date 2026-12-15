@@ -130,15 +130,18 @@ def _square(organization: Organization, location: RestaurantLocation, start: dat
     if not organization_has_enabled_module(organization.id, "SQUARE_INTEGRATION"):
         result.update(status="unavailable", reason="module_disabled:SQUARE_INTEGRATION")
         return result
-    report = _build_square_usage_report(organization, connection, location=location, start_at=start_at, end_at=end_at)
+    report = _build_square_usage_report(organization, connection, location=location, start_at=start_at, end_at=end_at, exclusive_end=True)
     cov = report["coverage"]
     sold = Decimal(str(cov["totalSoldUnits"]))
-    excluded = Decimal(str(cov["excludedUnmappedUnits"])) + Decimal(str(cov["excludedIncompleteUnits"]))
+    incomplete_recipe = Decimal(str(cov.get("incompleteRecipeUnits", 0)))
+    excluded = Decimal(str(cov["excludedUnmappedUnits"])) + Decimal(str(cov["excludedIncompleteUnits"])) + incomplete_recipe
     exceptions = []
     if cov["excludedUnmappedUnits"]:
         exceptions.append({"reason": "needs_mapping", "units": str(Decimal(str(cov["excludedUnmappedUnits"])).quantize(QTY)), "count": cov["unmappedVariationCount"]})
     if cov["excludedIncompleteUnits"]:
         exceptions.append({"reason": "recipe_or_mapping_incomplete", "units": str(Decimal(str(cov["excludedIncompleteUnits"])).quantize(QTY))})
+    if incomplete_recipe:
+        exceptions.append({"reason": "recipe_ingredients_incomplete", "units": str(incomplete_recipe.quantize(QTY))})
     if cov["excludedCancelledUnits"]:
         exceptions.append({"reason": "cancelled_or_refunded_excluded", "units": str(Decimal(str(cov["excludedCancelledUnits"])).quantize(QTY))})
     if sold == 0 and not cov["excludedCancelledUnits"]:
@@ -177,8 +180,7 @@ def _clover(organization: Organization, location: RestaurantLocation, start: dat
         all_available = all_available and daily["usageAvailable"]
         for row in daily["usage"]:
             quantities[row["inventoryItemId"]] += Decimal(row["quantity"])
-        for sale in daily["menuSales"]:
-            sold += Decimal(sale["quantity"])
+        sold += Decimal(daily["totalSoldUnits"])
         for exception in daily["exceptions"]:
             exceptions.append({**exception, "date": day.isoformat()})
         saw_orders = saw_orders or bool(daily["usage"] or daily["menuSales"] or daily["exceptions"])
