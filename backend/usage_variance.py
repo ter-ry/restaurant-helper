@@ -15,8 +15,8 @@ Semantics (all quantities are decimal strings; nothing is summed across differen
   inventory), ``partial`` (some units excluded; reasons listed), ``no_sales_recorded`` (nothing imported for the window;
   explicitly NOT confirmation that nothing was sold), ``unavailable``.
 * A row's ``variance`` exists only when the row's theoretical usage is verified-complete for the whole window AND two
-  distinct completed counts bound a physical interval that matches the window (opening count at most 24h before the
-  window start, closing count at most 24h before the window end; else ``count_interval_differs_from_window``). Otherwise it is ``null`` with ``varianceUnavailableReason``.
+  distinct completed counts bound a physical interval that matches the window (opening count at most 6h before the
+  window start, closing count at most 6h before the window end; else ``count_interval_differs_from_window``). Otherwise it is ``null`` with ``varianceUnavailableReason``.
 """
 from __future__ import annotations
 
@@ -34,9 +34,12 @@ from .pos_provider import active_providers
 QTY = Decimal("0.0001")
 PCT = Decimal("0.1")
 MAX_WINDOW_DAYS = 62
-# A physical interval may start/end at most this long before the requested window's local-day edges; a wider interval
-# would compare usage over a different period than the theoretical figure, so variance is withheld (actual is kept).
-COUNT_EDGE_TOLERANCE = timedelta(hours=24)
+# Conservative comparison rule (no proration, no invented values): the opening count must be completed within this long
+# BEFORE the window start and the closing count within this long BEFORE the window end. Anything looser would compare
+# physical usage over a materially different period (e.g. a previous-day-only or ~double-length interval) with the
+# theoretical figure, so variance is withheld; actualUsage and countBasis stay visible. Edges are absolute UTC instants
+# derived from the location's local-day boundaries, so 23h/25h DST days need no special casing.
+COUNT_EDGE_TOLERANCE = timedelta(hours=6)
 
 
 def _tz(location: RestaurantLocation):

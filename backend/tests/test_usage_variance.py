@@ -76,7 +76,7 @@ def _square(org, loc, menu, *, lattes="10", extra_unmapped="0", ordered_at=IN_WI
     return conn
 
 
-def _counts(org, loc, item, opening, closing, *, opened_at=datetime(2026, 8, 7, 12, 0, tzinfo=timezone.utc), closed_at=datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc)):
+def _counts(org, loc, item, opening, closing, *, opened_at=datetime(2026, 8, 8, 2, 0, tzinfo=timezone.utc), closed_at=datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc)):
     for completed, qty in ((opened_at, opening), (closed_at, closing)):
         s = StockCountSession(organization_id=org.id, location_id=loc.id, status="Completed", completed_at=completed)
         db.session.add(s)
@@ -355,3 +355,108 @@ def test_clover_sold_units_include_unmapped_sales(session):
     select_org(session, org.id)
     cov = _get(session, loc).get_json()["coverage"]
     assert cov["state"] == "partial" and cov["soldUnits"] == "14.0000" and cov["calculableSoldUnits"] is None
+
+
+# ---- count-interval tolerance (owner authorization 2026-12-16): window 2026-08-08 = 04:00Z .. 04:00Z next day ----
+def _both(session, kind):
+    mods = MODULES if kind == "square" else ("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING")
+    org, loc, beans, milk, menu = _cafe(modules=mods)
+    if kind == "square":
+        _square(org, loc, menu)
+    else:
+        _clover_sale(org, loc, _clover(org, loc), beans)
+    return org, loc, beans
+
+
+def _bean(session, org, loc, **q):
+    select_org(session, org.id)
+    body = _get(session, loc, **q).get_json()
+    return body, _row(body, "Espresso Beans")
+
+
+@pytest.mark.parametrize("kind", ["square", "clover"])
+def test_counts_exactly_at_window_edges_give_numeric_variance(session, kind):
+    org, loc, beans = _both(session, kind)
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 8, 8, 4, 0, tzinfo=timezone.utc), closed_at=datetime(2026, 8, 9, 4, 0, tzinfo=timezone.utc))
+    body, bean = _bean(session, org, loc)
+    assert (bean["variance"], bean["varianceUnavailableReason"]) == ("0.1200", None)
+    assert {t["unit"]: t["variance"] for t in body["totalsByUnit"]}["kg"] == "0.1200"
+
+
+@pytest.mark.parametrize("kind", ["square", "clover"])
+def test_opening_count_just_outside_tolerance_withholds_variance(session, kind):
+    org, loc, beans = _both(session, kind)
+    # 6h + 1 min before the start: the interval is nearly 30h for a 24h window
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 8, 7, 21, 59, tzinfo=timezone.utc))
+    body, bean = _bean(session, org, loc)
+    assert bean["actualUsage"] == "0.3000" and bean["variance"] is None and bean["variancePercent"] is None
+    assert bean["varianceUnavailableReason"] == "count_interval_differs_from_window"
+    assert {t["unit"]: t["variance"] for t in body["totalsByUnit"]}["kg"] is None
+
+
+@pytest.mark.parametrize("kind", ["square", "clover"])
+def test_nearly_double_length_interval_withholds_variance(session, kind):
+    org, loc, beans = _both(session, kind)
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 8, 7, 5, 0, tzinfo=timezone.utc))  # 23h before start -> ~47h interval
+    body, bean = _bean(session, org, loc)
+    assert bean["variance"] is None and bean["varianceUnavailableReason"] == "count_interval_differs_from_window"
+    assert bean["countBasis"]["openingCountSessionId"] is not None and bean["actualUsage"] == "0.3000"
+
+
+@pytest.mark.parametrize("kind", ["square", "clover"])
+def test_interval_covering_only_part_of_a_two_day_window_withholds_variance(session, kind):
+    org, loc, beans = _both(session, kind)
+    # window 08-08..08-09; counts bracket only the first day (closing 25h before the window end)
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 8, 8, 3, 0, tzinfo=timezone.utc), closed_at=datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc))
+    body, bean = _bean(session, org, loc, endDate="2026-08-09")
+    assert bean["variance"] is None and bean["varianceUnavailableReason"] == "count_interval_differs_from_window"
+    # the same counts are valid for the one-day window they actually bracket
+    _, one = _bean(session, org, loc)
+    assert one["variance"] == "0.1200"
+
+
+@pytest.mark.parametrize("kind", ["square", "clover"])
+def test_single_count_or_no_counts_never_reports_interval_reason(session, kind):
+    org, loc, beans = _both(session, kind)
+    s = StockCountSession(organization_id=org.id, location_id=loc.id, status="Completed", completed_at=datetime(2026, 8, 8, 3, 0, tzinfo=timezone.utc))
+    db.session.add(s)
+    db.session.flush()
+    db.session.add(StockCountSessionLine(session_id=s.id, inventory_item_id=beans.id, line_index=0, item_name_snapshot=beans.name, stock_unit_snapshot="kg",
+                                         expected_quantity=Decimal("5"), counted_quantity=Decimal("5"), resulting_quantity=Decimal("5"), status="counted"))
+    db.session.commit()
+    _, bean = _bean(session, org, loc)
+    assert bean["actualUsage"] is None and bean["varianceUnavailableReason"] == "needs_two_completed_counts"
+
+
+def test_interval_rule_handles_dst_days_and_tolerance_edges():
+    from zoneinfo import ZoneInfo
+    from backend.usage_variance import _interval_matches_window
+
+    def window(day, days=1):
+        tz = ZoneInfo("America/Toronto")
+        a = datetime(day.year, day.month, day.day, tzinfo=tz).astimezone(timezone.utc)
+        e = datetime.combine(day + __import__("datetime").timedelta(days=days), datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+        return a, e
+
+    def basis(o, c):
+        return {"openingCountCompletedAt": o.isoformat(), "closingCountCompletedAt": c.isoformat()}
+
+    from datetime import date, timedelta
+    for day, hours in ((date(2026, 3, 8), 23), (date(2026, 11, 1), 25), (date(2026, 8, 8), 24)):
+        a, e = window(day)
+        assert (e - a) == timedelta(hours=hours)
+        assert _interval_matches_window(basis(a, e), a, e)  # exact local midnights
+        assert _interval_matches_window(basis(a - timedelta(hours=6), e - timedelta(hours=6)), a, e)  # tolerance edges
+        assert not _interval_matches_window(basis(a - timedelta(hours=6, minutes=1), e), a, e)
+        assert not _interval_matches_window(basis(a, e - timedelta(hours=6, minutes=1)), a, e)
+        assert not _interval_matches_window(basis(a - timedelta(hours=24), a), a, e)  # previous-day-only interval
+        assert not _interval_matches_window(basis(a - timedelta(hours=23), e), a, e)  # ~double length
+    assert not _interval_matches_window({"openingCountCompletedAt": None, "closingCountCompletedAt": None}, *window(date(2026, 8, 8)))
+
+
+def test_partial_coverage_takes_precedence_over_interval_reason(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu, extra_unmapped="4")
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 7, 29, 12, 0, tzinfo=timezone.utc))
+    select_org(session, org.id)
+    assert _row(_get(session, loc).get_json(), "Espresso Beans")["varianceUnavailableReason"] == "theoretical_usage_incomplete"
