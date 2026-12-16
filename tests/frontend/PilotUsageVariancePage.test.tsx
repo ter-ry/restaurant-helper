@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotUsageVariancePage } from "../../src/pilot/PilotUsageVariancePage";
 
 const api = vi.hoisted(() => ({ fetchPilotUsageVariance: vi.fn(), fetchSquareUsage: vi.fn() }));
@@ -42,9 +42,12 @@ function report(overrides: Record<string, unknown> = {}, locationId = 7) {
   };
 }
 
-const renderPage = () => render(<MemoryRouter><PilotUsageVariancePage /></MemoryRouter>);
+const renderPage = (url = "/") => render(<MemoryRouter initialEntries={[url]}><PilotUsageVariancePage /></MemoryRouter>);
 
 describe("PilotUsageVariancePage", () => {
+  // Freeze only Date so the page's default period (previous 7 business days) matches the fixed fixtures on any day.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-16T15:00:00Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => { vi.clearAllMocks(); session.modules = ["MENU_COSTING"]; api.fetchPilotUsageVariance.mockResolvedValue(report()); });
 
   it("renders a valid comparison, null variance as unavailable with reason, and per-unit totals", async () => {
@@ -60,6 +63,20 @@ describe("PilotUsageVariancePage", () => {
     expect(screen.getByText(/never added together/i)).toBeInTheDocument();
     expect(api.fetchPilotUsageVariance).toHaveBeenCalledTimes(1);
     expect(api.fetchPilotUsageVariance.mock.calls[0][0].locationId).toBe(7);
+  });
+
+  it("honours Daily Close deep-link location and period (end instant is exclusive)", async () => {
+    api.fetchPilotUsageVariance.mockImplementation(async ({ locationId, startDate, endDate }: any) => report({ period: { startDate, endDate, timezone: "America/Toronto" } }, locationId));
+    renderPage("/?locationId=9&startAt=2026-12-04T05:00:00Z&endAt=2026-12-05T05:00:00Z");
+    await screen.findByTestId("usage-provider");
+    expect(api.fetchPilotUsageVariance).toHaveBeenCalledWith({ locationId: 9, startDate: "2026-12-04", endDate: "2026-12-04" });
+    expect(screen.getByLabelText("Location")).toHaveValue("9");
+  });
+
+  it("ignores a deep link for an unknown location or invalid period", async () => {
+    renderPage("/?locationId=999&startAt=nope&endAt=nope");
+    await screen.findByTestId("usage-provider");
+    expect(api.fetchPilotUsageVariance).toHaveBeenCalledWith({ locationId: 7, startDate: "2026-12-09", endDate: "2026-12-15" });
   });
 
   it("never presents no_sales_recorded as a confirmed zero", async () => {

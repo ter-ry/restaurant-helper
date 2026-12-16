@@ -129,6 +129,14 @@ for (const viewport of VIEWPORTS) {
       await expectNoOverflow(page);
     });
 
+    test("Daily Close alert deep link opens the alerted location and period", async ({ page }) => {
+      const world = newWorld({ 7: "ok-square", 9: "ok-clover" });
+      await install(page, world);
+      await page.goto("/app/inventory?view=usage&locationId=9&startAt=2026-12-04T05:00:00Z&endAt=2026-12-05T05:00:00Z", { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("usage-provider")).toHaveText("Clover");
+      expect(world.calls.every((c) => c.locationId === 9 && c.startDate === "2026-12-04" && c.endDate === "2026-12-04")).toBe(true);
+    });
+
     test("failure shows Retry that recovers", async ({ page }) => {
       const world = newWorld({ 7: "fail-once" });
       await install(page, world);

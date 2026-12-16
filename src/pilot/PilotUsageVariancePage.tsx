@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BarChart3, RefreshCw } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Card } from "../components/Card";
 import { PageLayout } from "../components/PageLayout";
 import { usePilotSession } from "./PilotSessionProvider";
@@ -62,6 +62,18 @@ function providerName(provider: string | null) {
   return provider === "square" ? "Square" : provider === "clover" ? "Clover" : "POS";
 }
 
+/** Daily Close alerts link here with locationId plus ISO startAt/endAt instants (end exclusive); translate to inclusive location dates. */
+function rangeFromUrl(search: string, timezone: string) {
+  const params = new URLSearchParams(search);
+  const start = new Date(params.get("startAt") ?? "");
+  const end = new Date(params.get("endAt") ?? "");
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
+  const startDate = locationDateKey(start.toISOString(), timezone);
+  const endDate = locationDateKey(new Date(end.getTime() - 1).toISOString(), timezone);
+  if (!startDate || endDate < startDate || daySpan(startDate, endDate) > MAX_DAYS) return null;
+  return { startDate, endDate };
+}
+
 function UsageRow({ row, timezone, theoreticalConfirmed }: { row: PilotUsageVarianceRow; timezone: string; theoreticalConfirmed: boolean }) {
   const basis = row.countBasis;
   const hasInterval = Boolean(basis?.openingCountCompletedAt && basis?.closingCountCompletedAt);
@@ -89,9 +101,15 @@ function Notice({ tone = "amber", title, children }: { tone?: "amber" | "rose" |
 function UsageVarianceWorkspace({ onUndeployed }: { onUndeployed: () => void }) {
   const { organization, currentLocation, locations } = usePilotSession();
   const locationOptions = locations.length ? locations : currentLocation ? [currentLocation] : [];
-  const [locationId, setLocationId] = useState<number | null>(currentLocation?.id ?? locationOptions[0]?.id ?? null);
+  const routeSearch = useLocation().search;
+  const [initialLocationId] = useState<number | null>(() => {
+    const requested = Number(new URLSearchParams(routeSearch).get("locationId"));
+    if (Number.isFinite(requested) && locationOptions.some((l) => l.id === requested)) return requested;
+    return currentLocation?.id ?? locationOptions[0]?.id ?? null;
+  });
+  const [locationId, setLocationId] = useState<number | null>(initialLocationId);
   const timezone = locationOptions.find((l) => l.id === locationId)?.timezone ?? "America/Toronto";
-  const initial = defaultRange(timezone);
+  const [initial] = useState(() => rangeFromUrl(routeSearch, locationOptions.find((l) => l.id === initialLocationId)?.timezone ?? "America/Toronto") ?? defaultRange(timezone));
   const [startDate, setStartDate] = useState(initial.startDate);
   const [endDate, setEndDate] = useState(initial.endDate);
   const [applied, setApplied] = useState(initial);
