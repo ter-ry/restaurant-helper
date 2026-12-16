@@ -1370,6 +1370,11 @@ async function installMockApi(page: Page, state: MockState) {
       return jsonResponse(route, { connection: state.squareConnection });
     }
 
+    // Backend without the provider-neutral route (#439): the Usage tab falls back to the legacy Square report.
+    if (path === "/api/pilot/usage-variance" && method === "GET") {
+      return jsonResponse(route, { error: "Not found" }, 404);
+    }
+
     if (path === "/api/integrations/square/usage" && method === "GET") {
       return jsonResponse(
         route,
