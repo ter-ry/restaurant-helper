@@ -173,7 +173,7 @@ def _square(organization: Organization, location: RestaurantLocation, start: dat
         state = "no_sales_recorded"
     else:
         state = "verified" if excluded == 0 else "partial"
-    result["coverage"] = {"state": state, "soldUnits": _s(sold), "calculableSoldUnits": _s(Decimal(str(cov["calculableSoldUnits"]))), "excludedUnits": _s(excluded), "exceptions": exceptions}
+    result["coverage"] = {"state": state, "soldUnits": _s(sold), "calculableSoldUnits": _s(max(Decimal(str(cov["calculableSoldUnits"])) - incomplete_recipe, Decimal("0"))), "excludedUnits": _s(excluded), "exceptions": exceptions}
     result["freshness"] = {"lastSyncAt": connection.last_sync_at.isoformat() if connection.last_sync_at else None, "syncStatus": connection.sync_status, "source": "imported_square_orders"}
     theoretical = {row["inventoryItemId"]: Decimal(str(row["theoreticalUsage"])) for row in report["ingredientUsage"]}
     items = {i.id: i for i in InventoryItem.query.filter(InventoryItem.organization_id == organization.id, InventoryItem.location_id == location.id, InventoryItem.id.in_(list(theoretical) or [-1])).all()}

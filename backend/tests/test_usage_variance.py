@@ -337,6 +337,7 @@ def test_square_empty_recipe_or_skipped_ingredient_is_never_verified(session):
     select_org(session, org.id)
     body = _get(session, loc).get_json()
     assert body["coverage"]["state"] == "partial" and any(e["reason"] == "recipe_ingredients_incomplete" for e in body["coverage"]["exceptions"])
+    assert (body["coverage"]["soldUnits"], body["coverage"]["calculableSoldUnits"], body["coverage"]["excludedUnits"]) == ("10.0000", "0.0000", "10.0000")
     assert _row(body, "Espresso Beans")["variance"] is None
     RecipeIngredient.query.filter_by(recipe_id=menu.recipe_id).delete()
     db.session.commit()
