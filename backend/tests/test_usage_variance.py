@@ -76,8 +76,8 @@ def _square(org, loc, menu, *, lattes="10", extra_unmapped="0", ordered_at=IN_WI
     return conn
 
 
-def _counts(org, loc, item, opening, closing):
-    for completed, qty in ((datetime(2026, 8, 7, 12, 0, tzinfo=timezone.utc), opening), (datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc), closing)):
+def _counts(org, loc, item, opening, closing, *, opened_at=datetime(2026, 8, 7, 12, 0, tzinfo=timezone.utc), closed_at=datetime(2026, 8, 9, 3, 0, tzinfo=timezone.utc)):
+    for completed, qty in ((opened_at, opening), (closed_at, closing)):
         s = StockCountSession(organization_id=org.id, location_id=loc.id, status="Completed", completed_at=completed)
         db.session.add(s)
         db.session.flush()
@@ -151,6 +151,19 @@ def test_square_variance_computed_only_with_two_counts_and_verified_coverage(ses
     assert bean["countBasis"]["openingCountSessionId"] != bean["countBasis"]["closingCountSessionId"]
 
 
+def test_square_variance_withheld_when_count_interval_is_wider_than_window(session):
+    org, loc, beans, milk, menu = _cafe()
+    _square(org, loc, menu)
+    # opening count 10 days before the one-day window, closing count at the window end: actual spans ~11 days, theoretical 1 day
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 7, 29, 12, 0, tzinfo=timezone.utc))
+    select_org(session, org.id)
+    body = _get(session, loc).get_json()
+    bean = _row(body, "Espresso Beans")
+    assert bean["actualUsage"] == "0.3000" and bean["countBasis"]["openingCountSessionId"] is not None
+    assert bean["variance"] is None and bean["variancePercent"] is None and bean["varianceUnavailableReason"] == "count_interval_differs_from_window"
+    assert {t["unit"]: t["variance"] for t in body["totalsByUnit"]}["kg"] is None
+
+
 def test_square_partial_coverage_suppresses_variance_but_keeps_actual(session):
     org, loc, beans, milk, menu = _cafe()
     _square(org, loc, menu, extra_unmapped="4")
@@ -188,6 +201,16 @@ def test_clover_ledger_usage_and_variance_parity(session):
     assert (body["status"], body["provider"], body["coverage"]["state"]) == ("ok", "clover", "verified")
     bean = _row(body, "Espresso Beans")
     assert (bean["theoreticalUsage"], bean["actualUsage"], bean["variance"], bean["variancePercent"]) == ("0.1800", "0.3000", "0.1200", "66.7")
+
+
+def test_clover_variance_withheld_when_count_interval_is_wider_than_window(session):
+    org, loc, beans, milk, menu = _cafe(modules=("PURCHASES", "INVENTORY", "REPORTING", "STOCK_COUNTS", "MENU_COSTING"))
+    conn = _clover(org, loc)
+    _clover_sale(org, loc, conn, beans)
+    _counts(org, loc, beans, "5.0000", "4.7000", opened_at=datetime(2026, 7, 29, 12, 0, tzinfo=timezone.utc))
+    select_org(session, org.id)
+    bean = _row(_get(session, loc).get_json(), "Espresso Beans")
+    assert bean["actualUsage"] == "0.3000" and bean["variance"] is None and bean["varianceUnavailableReason"] == "count_interval_differs_from_window"
 
 
 def test_clover_refunded_order_makes_coverage_partial_without_variance(session):

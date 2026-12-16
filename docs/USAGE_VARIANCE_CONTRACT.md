@@ -21,7 +21,7 @@ Square also needs `SQUARE_ENABLED`; Clover needs `CLOVER_ENABLED` and a connecte
              exceptions: [{reason, units?|count?, date?}]},
   freshness: {lastSyncAt, syncStatus, source} | null,
   rows: [{inventoryItemId, name, unit, theoreticalUsage, actualUsage|null, variance|null, variancePercent|null,
-          varianceUnavailableReason: null|"needs_two_completed_counts"|"theoretical_usage_incomplete",
+          varianceUnavailableReason: null|"needs_two_completed_counts"|"theoretical_usage_incomplete"|"count_interval_differs_from_window",
           countBasis: {opening/closing CountSessionId, ...CompletedAt}, warnings: []}],
   totalsByUnit: [{unit, theoreticalUsage, actualUsage|null, variance|null}], mixedUnits: bool }
 ```
@@ -39,5 +39,5 @@ Square also needs `SQUARE_ENABLED`; Clover needs `CLOVER_ENABLED` and a connecte
 
 ## Owner decisions / known limits
 
-* Count boundaries are the latest completed counts at or before the window edges (existing Square rule); the interval can differ from the requested window. `countBasis` exposes the exact sessions.
+* Count boundaries are the latest completed counts at or before the window edges (existing Square rule); the interval can differ from the requested window; when the opening count is more than 24h before the window start or the closing count more than 24h before the window end, `variance` is `null` with `count_interval_differs_from_window` (`actualUsage` and `countBasis` stay visible). `countBasis` exposes the exact sessions.
 * Clover actual usage is meaningful only while Clover inventory application is enabled and applied; with the flag off the ledger is empty and coverage is `partial`/`no_sales_recorded`, never a verified figure.
