@@ -123,6 +123,7 @@ def clover_usage_for_day(location, business_date: date, *, net_sales_cents: int 
     ledger_by_key = {(l.clover_shadow_order_line_id, l.inventory_item_id): l for l in ledgers}
 
     complete = not blocking_exclusion
+    total_sold = sum((Decimal(str(l.quantity or 0)) for l in lines), Decimal("0"))
     menu_sales: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     covered_lines: set[int] = set()
     for line in lines:
@@ -194,6 +195,7 @@ def clover_usage_for_day(location, business_date: date, *, net_sales_cents: int 
         "provider": "clover",
         "exceptions": exceptions,
         "usage": usage_rows,
+        "totalSoldUnits": str(total_sold),
         "usageAvailable": complete,
         "usageCostCents": usage_cost_cents,
         "foodCostPercent": food_cost_pct,

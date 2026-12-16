@@ -644,6 +644,8 @@ def _build_square_usage_report(
     location: RestaurantLocation | None,
     start_at: datetime,
     end_at: datetime,
+    exclusive_end: bool = False,
+    diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current_location_ids = set(_current_square_location_ids(connection))
     square_location_ids = [
@@ -667,7 +669,7 @@ def _build_square_usage_report(
             SquareOrder.square_connection_id == connection.id,
             SquareOrder.ordered_at.is_not(None),
             SquareOrder.ordered_at >= start_at,
-            SquareOrder.ordered_at <= end_at,
+            (SquareOrder.ordered_at < end_at) if exclusive_end else (SquareOrder.ordered_at <= end_at),
         )
         .filter(SquareOrder.square_location_id.in_(square_location_ids))
         .options(selectinload(SquareOrder.lines))
@@ -706,6 +708,7 @@ def _build_square_usage_report(
     excluded_unmapped_units = Decimal("0")
     excluded_incomplete_units = Decimal("0")
     excluded_cancelled_units = Decimal("0")
+    incomplete_recipe_units = Decimal("0")
     unmapped_variations: dict[str, dict[str, Any]] = {}
     menu_item_contributions: dict[int, dict[str, Any]] = {}
     ingredient_aggregates: dict[int, dict[str, Any]] = {}
@@ -759,6 +762,8 @@ def _build_square_usage_report(
 
             mapped_sold_units += line_quantity
             calculable_sold_units += line_quantity
+            if resolution["warnings"] or not resolution["ingredients"]:
+                incomplete_recipe_units += line_quantity
             menu_item = resolution["menuItem"]
             recipe = resolution["recipe"]
             menu_item_entry = menu_item_contributions.setdefault(
@@ -884,6 +889,8 @@ def _build_square_usage_report(
         if total_theoretical_usage > 0:
             total_discrepancy_percent = ((total_discrepancy / total_theoretical_usage) * Decimal("100")).quantize(Decimal("0.1"))
 
+    if diagnostics is not None:
+        diagnostics["incompleteRecipeUnits"] = incomplete_recipe_units
     return {
         "organizationId": organization.id,
         "locationId": location.id if location else None,
