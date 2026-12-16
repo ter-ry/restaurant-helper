@@ -170,4 +170,18 @@ describe("PilotUsageVariancePage", () => {
     expect(await screen.findByText(/not available for this organization/i)).toBeInTheDocument();
     expect(api.fetchSquareUsage).not.toHaveBeenCalled();
   });
+  it("a 404 for a location after the route has answered is a location error, not the legacy fallback (F1)", async () => {
+    session.modules = ["MENU_COSTING", "SQUARE_INTEGRATION"];
+    api.fetchPilotUsageVariance.mockImplementation(async ({ locationId }: { locationId: number }) => {
+      if (locationId === 9) throw new PilotApiError("Location not found", 404);
+      return report({}, locationId);
+    });
+    renderPage();
+    expect(await screen.findByTestId("usage-provider")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "9" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/location not found/i);
+    expect(api.fetchSquareUsage).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "7" } });
+    expect(await screen.findByTestId("usage-provider")).toBeInTheDocument();
+  });
 });

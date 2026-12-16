@@ -118,6 +118,8 @@ function UsageVarianceWorkspace({ onUndeployed }: { onUndeployed: () => void }) 
   const [error, setError] = useState<{ message: string; status: number | null } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const generation = useRef(0);
+  // Once the provider-neutral route has answered successfully it is known to be deployed; a later 404 is a location error, not a missing route.
+  const routeDeployed = useRef(false);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
@@ -130,10 +132,10 @@ function UsageVarianceWorkspace({ onUndeployed }: { onUndeployed: () => void }) 
       // Fail closed on a response that is not for the location and period requested.
       if (!response || response.locationId !== locationId || response.period?.startDate !== applied.startDate || response.period?.endDate !== applied.endDate) {
         setError({ message: "The server returned data for a different location or period. Nothing is shown; please retry.", status: null });
-      } else setReport(response);
+      } else { routeDeployed.current = true; setReport(response); }
     } catch (err) {
       if (mine !== generation.current) return;
-      if (err instanceof PilotApiError && err.status === 404) { onUndeployed(); return; }
+      if (err instanceof PilotApiError && err.status === 404 && !routeDeployed.current) { onUndeployed(); return; }
       setError({ message: err instanceof Error ? err.message : "Could not load Usage & Variance.", status: err instanceof PilotApiError ? err.status : null });
     } finally {
       if (mine === generation.current) setLoading(false);
