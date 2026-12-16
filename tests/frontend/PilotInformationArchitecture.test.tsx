@@ -11,7 +11,7 @@ vi.mock("../../src/pilot/PilotReportsPage", () => ({ PilotReportsPage: ({ initia
 vi.mock("../../src/pilot/PilotInventoryPage", () => ({ PilotInventoryPage: () => <div>Stock content</div> }));
 vi.mock("../../src/pilot/PilotStockCountsPage", () => ({ PilotStockCountsPage: () => <div>Counts content</div> }));
 vi.mock("../../src/pilot/PilotReorderPlanPage", () => ({ PilotReorderPlanPage: () => <div>Reorder content</div> }));
-vi.mock("../../src/pilot/PilotSquareUsagePage", () => ({ PilotSquareUsagePage: () => <div>Usage content</div> }));
+vi.mock("../../src/pilot/PilotUsageVariancePage", () => ({ PilotUsageVariancePage: () => <div>Usage content</div> }));
 
 describe("operational information architecture", () => {
   it("exposes Dashboard overview, daily and weekly tabs", () => {

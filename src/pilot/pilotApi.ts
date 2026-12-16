@@ -1045,6 +1045,31 @@ export async function fetchPilotPosLocationStatus(locationId: number) {
   // Authoritative provider identity must never come from the stale-while-revalidate cache.
   return requestJsonUncached<PilotPosLocationStatus>(`/api/pilot/pos/location-status?locationId=${locationId}`);
 }
+export type PilotUsageVarianceReason = "needs_two_completed_counts" | "theoretical_usage_incomplete" | "count_interval_differs_from_window";
+export type PilotUsageVarianceCountBasis = {
+  openingCountSessionId?: number | null; openingCountCompletedAt?: string | null;
+  closingCountSessionId?: number | null; closingCountCompletedAt?: string | null;
+};
+export type PilotUsageVarianceRow = {
+  inventoryItemId: number; name: string; unit: string; theoreticalUsage: string; actualUsage: string | null;
+  variance: string | null; variancePercent: string | null; varianceUnavailableReason: PilotUsageVarianceReason | null;
+  countBasis: PilotUsageVarianceCountBasis | null; warnings: string[];
+};
+export type PilotUsageVarianceReport = {
+  locationId: number; provider: "square" | "clover" | null; activeProviders: string[];
+  status: "ok" | "unconnected" | "conflict" | "unavailable"; reason: string | null;
+  period: { startDate: string; endDate: string; timezone: string };
+  coverage: { state: "verified" | "partial" | "no_sales_recorded" | "unavailable"; soldUnits?: string | number; calculableSoldUnits?: string | number; excludedUnits?: string | number; exceptions?: { reason: string; units?: string | number; count?: number; date?: string }[] };
+  freshness: { lastSyncAt: string | null; syncStatus: string | null; source: string | null } | null;
+  rows: PilotUsageVarianceRow[];
+  totalsByUnit: { unit: string; theoreticalUsage: string; actualUsage: string | null; variance: string | null }[];
+  mixedUnits: boolean;
+};
+export async function fetchPilotUsageVariance(payload: { locationId: number; startDate: string; endDate: string }) {
+  // Provider identity, coverage and variance validity are authoritative server state: never serve from the cache.
+  const params = new URLSearchParams({ locationId: String(payload.locationId), startDate: payload.startDate, endDate: payload.endDate });
+  return requestJsonUncached<PilotUsageVarianceReport>(`/api/pilot/usage-variance?${params.toString()}`);
+}
 export async function deletePilotCloverLocationMapping(organizationId: number, locationId: number) { return requestCsrfJson<{ ok: true }>(`/api/integrations/clover/location-mapping?organizationId=${organizationId}&locationId=${locationId}`, { method: "DELETE" }); }
 export async function savePilotCloverMenuMapping(payload: { organizationId: number; locationId: number; cloverItemId: string; flowtallyMenuItemId: number; mappingId?: number }) { const path = payload.mappingId ? `/api/integrations/clover/menu-mappings/${payload.mappingId}` : "/api/integrations/clover/menu-mappings"; return requestCsrfJson<{ mapping: PilotCloverMenuMapping }>(path, { method: payload.mappingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, confirm: true }) }); }
 export async function deletePilotCloverMenuMapping(organizationId: number, mappingId: number) { return requestCsrfJson<{ ok: true }>(`/api/integrations/clover/menu-mappings/${mappingId}?organizationId=${organizationId}`, { method: "DELETE" }); }
