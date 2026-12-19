@@ -4,7 +4,7 @@ import { PilotInventoryPage } from "./PilotInventoryPage";
 import { PilotStockCountsPage } from "./PilotStockCountsPage";
 import { PilotInventoryBulkEdit } from "./PilotInventoryBulkEdit";
 import { PilotReorderPlanPage } from "./PilotReorderPlanPage";
-import { PilotSquareUsagePage } from "./PilotSquareUsagePage";
+import { PilotUsageVariancePage } from "./PilotUsageVariancePage";
 import { WorkspaceTabs } from "./workspace/WorkspaceTabs";
 
 export function PilotInventoryHubPage() {
@@ -39,7 +39,7 @@ export function PilotInventoryHubPage() {
         ) : view === "bulk" ? (
           <PilotModuleGate moduleKey="INVENTORY" moduleName="Inventory"><PilotInventoryBulkEdit /></PilotModuleGate>
         ) : view === "usage" ? (
-          <PilotModuleGate moduleKey="SQUARE_INTEGRATION" moduleName="Usage & Variance"><PilotSquareUsagePage /></PilotModuleGate>
+          <PilotUsageVariancePage />
         ) : (
           <PilotModuleGate moduleKey="INVENTORY" moduleName="Inventory"><PilotInventoryPage /></PilotModuleGate>
         )}
