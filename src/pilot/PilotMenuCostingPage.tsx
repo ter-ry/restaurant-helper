@@ -883,21 +883,21 @@ export function PilotMenuCostingPage() {
                   ) : null}
                 </div> : null}
 
-                <div className="sticky bottom-0 -mx-3 -mb-3 mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-3 py-3 sm:-mx-4 sm:-mb-4 sm:px-4" data-testid="recipe-save-footer">
-                  <div className="min-w-0 text-sm text-slate-700" aria-live="polite">
-                    <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-muted">{draftChanged ? "Draft preview, not saved" : "Recipe cost"}</span>
-                    {draftTotalRounded == null
-                      ? <span>Cost unavailable{draftUnavailableCount > 0 ? ` (${draftUnavailableCount} ingredient${draftUnavailableCount === 1 ? "" : "s"} need cost review)` : ingredientRows.length === 0 ? " (add an ingredient)" : ""}</span>
-                      : <span>Total <strong>{formatCost(draftTotalRounded)}</strong>{draftPerYield == null ? <span> · per yield unavailable (check yield)</span> : <span> · Per yield <strong>{formatCost(draftPerYield)}</strong></span>}</span>}
-                  </div>
-                  <Button icon={<Plus className="h-4 w-4" />} onClick={() => void saveRecipe()} type="button" disabled={savingRecipe}>
-                    {savingRecipe ? "Saving…" : recipeDraft.id ? "Update recipe" : "Create recipe"}
-                  </Button>
-                </div>
               </div>
             ) : (
               <div className="mt-4 rounded-2xl border border-dashed border-line bg-slate-50 p-4 text-sm text-muted">Select a recipe to manage its ingredients.</div>
             )}
+          </div>
+          <div className="sticky bottom-0 -mx-3 -mb-3 mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-3 py-3 sm:-mx-4 sm:-mb-4 sm:px-4" data-testid="recipe-save-footer">
+            <div className="min-w-0 text-sm text-slate-700" aria-live="polite">
+              <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-muted">{draftChanged ? "Draft preview, not saved" : "Recipe cost"}</span>
+              {draftTotalRounded == null
+                ? <span>Cost unavailable{draftUnavailableCount > 0 ? ` (${draftUnavailableCount} ingredient${draftUnavailableCount === 1 ? "" : "s"} need cost review)` : ingredientRows.length === 0 ? " (add an ingredient)" : ""}</span>
+                : <span>Total <strong>{formatCost(draftTotalRounded)}</strong>{draftPerYield == null ? <span> · per yield unavailable (check yield)</span> : <span> · Per yield <strong>{formatCost(draftPerYield)}</strong></span>}</span>}
+            </div>
+            <Button icon={<Plus className="h-4 w-4" />} onClick={() => void saveRecipe()} type="button" disabled={savingRecipe}>
+              {savingRecipe ? "Saving…" : recipeDraft.id ? "Update recipe" : "Create recipe"}
+            </Button>
           </div>
         </Modal> : null}
       </div>
