@@ -1419,6 +1419,36 @@ def pos_location_status():
     return jsonify({"locationId": location.id, "activeProviders": providers, "status": status, "canManage": membership.role == "owner"}), 200
 
 
+@bp.get("/api/pilot/usage-variance")
+@login_required
+def usage_variance():
+    """Provider-neutral read-only Usage & Variance for one location (#439). Never imports or writes anything."""
+    context = _require_context()
+    if context is None:
+        return json_error("No pilot location is available for the current account.", 404)
+    organization, membership, locations, current = context
+    permission_error = _require_role(membership, "operational.read")
+    if permission_error is not None:
+        return permission_error
+    raw_location_id = request.args.get("locationId")
+    if raw_location_id in (None, ""):
+        location = current
+    else:
+        try:
+            location = _check_location_access(int(raw_location_id), locations)
+        except ValueError:
+            return json_error("locationId must be a number.", 400)
+        if location is None:
+            return json_error("Location not found.", 404)
+    try:
+        start_date = date.fromisoformat(request.args.get("startDate") or "")
+        end_date = date.fromisoformat(request.args.get("endDate") or "")
+    except ValueError:
+        return json_error("startDate and endDate are required and must use YYYY-MM-DD format.", 400)
+    from .usage_variance import build_usage_variance
+    return jsonify(build_usage_variance(organization, location, start_date, end_date)), 200
+
+
 @bp.get("/api/pilot/reports")
 @login_required
 def reports():

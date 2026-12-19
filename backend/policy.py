@@ -35,6 +35,7 @@ ENDPOINT_PERMISSIONS: dict[str, str] = {
     "pilot_api.dashboard": "operational.read",
     "pilot_api.reports": "operational.read",
     "pilot_api.pos_location_status": "operational.read",
+    "pilot_api.usage_variance": "operational.read",
     "pilot_api.attention": "operational.read",
     "pilot_api.purchases_ocr": "purchases.manage",
     "pilot_api.purchases": "operational.read",
