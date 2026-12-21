@@ -288,7 +288,7 @@ export function PilotDailyClosePage() {
 
       <Card className="compact-form p-3 xl:flex xl:flex-wrap xl:items-center xl:gap-x-4 xl:gap-y-2" data-testid="daily-close-toolbar">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between xl:flex-auto">
-          <div className="flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap">
+          <div className={`flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap ${locationOptions.length > 1 ? "xl:sr-only" : ""}`}>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Location</p>
             <h2 className="text-base font-bold text-ink xl:max-w-[14rem] xl:truncate" title={selectedLocation?.name}>{selectedLocation?.name ?? "No location selected"}</h2>
             <p className={`text-xs text-muted ${data?.businessDate ? "xl:sr-only" : ""}`}>
@@ -296,7 +296,7 @@ export function PilotDailyClosePage() {
             </p>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[24rem] xl:flex xl:min-w-0 xl:shrink-0 xl:items-center xl:gap-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[24rem] xl:flex xl:min-w-0 xl:flex-wrap xl:items-center xl:gap-3">
             {locationOptions.length > 1 ? (
               <label className="block xl:flex xl:items-center xl:gap-2">
                 <span className="whitespace-nowrap text-sm font-semibold text-ink">Workspace location</span>
