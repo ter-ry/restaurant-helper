@@ -339,3 +339,27 @@ for (const viewport of DESKTOPS) {
     }
   });
 }
+
+// A failed date change keeps the previous day's figures on screen, so that day must stay named.
+for (const locations of [LOCATIONS, LONG_LOCATIONS]) {
+  test.describe(`Daily Close desktop, failed date change, ${locations.length} location(s)`, () => {
+    test.use({ viewport: { width: 1280, height: 720 } });
+
+    test("the toolbar names the day the figures on screen belong to", async ({ page }) => {
+      const world: World = { ...newWorld(), locations, session: { id: 5, status: "DRAFT", notes: "", countedCash: null, completedAt: null } };
+      await installWorld(page, world);
+      await page.route("**/api/pilot/daily-close?*businessDate=2026-11-10*", (route) => json(route, { error: "Could not load that day." }, 500));
+      await openPage(page);
+      await expect(page.getByRole("heading", { name: "Active daily close" })).toBeVisible();
+
+      await page.getByTestId("daily-close-calendar").getByRole("button", { name: /^Nov 10, 2026:/ }).click();
+      await expect(page.getByRole("alert")).toBeVisible();
+
+      const loaded = page.getByTestId("daily-close-toolbar").getByText(/^Business date Nov\.? 15\b/);
+      await expect(loaded).toBeInViewport({ ratio: 1 });
+      // A screen-reader-only element is 1px square, which still counts as "in viewport".
+      expect((await loaded.boundingBox())!.width).toBeGreaterThan(50);
+      await expectNoOverflow(page);
+    });
+  });
+}

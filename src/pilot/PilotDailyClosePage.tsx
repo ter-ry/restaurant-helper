@@ -263,6 +263,9 @@ export function PilotDailyClosePage() {
     void load(selectedLocationId ?? undefined, sessionDate);
   };
 
+  // After a failed load the date field already shows the new day while the figures are still the old one's.
+  const showsOtherDate = Boolean(data?.businessDate && data.businessDate !== selectedBusinessDate);
+
   return (
     <div className="workspace-page pilot-daily-close-page">
       <WorkspacePageHeader
@@ -288,10 +291,10 @@ export function PilotDailyClosePage() {
 
       <Card className="compact-form p-3 xl:flex xl:flex-wrap xl:items-center xl:gap-x-4 xl:gap-y-2" data-testid="daily-close-toolbar">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between xl:flex-auto">
-          <div className={`flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap ${locationOptions.length > 1 ? "xl:sr-only" : ""}`}>
+          <div className={`flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap ${locationOptions.length > 1 && !showsOtherDate ? "xl:sr-only" : ""}`}>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Location</p>
             <h2 className="text-base font-bold text-ink xl:max-w-[14rem] xl:truncate" title={selectedLocation?.name}>{selectedLocation?.name ?? "No location selected"}</h2>
-            <p className={`text-xs text-muted ${data?.businessDate ? "xl:sr-only" : ""}`}>
+            <p className={`text-xs text-muted ${data?.businessDate && !showsOtherDate ? "xl:sr-only" : ""}`}>
               {data?.businessDate ? `Business date ${formatDate(data.businessDate)}` : "Choose a location to start the close."}
             </p>
           </div>
