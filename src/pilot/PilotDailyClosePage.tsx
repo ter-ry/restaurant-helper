@@ -286,22 +286,22 @@ export function PilotDailyClosePage() {
         metrics={[]}
       />
 
-      <Card className="compact-form p-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+      <Card className="compact-form p-3 xl:flex xl:flex-wrap xl:items-center xl:gap-x-4 xl:gap-y-2" data-testid="daily-close-toolbar">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between xl:flex-auto">
+          <div className="flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap">
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Location</p>
-            <h2 className="text-base font-bold text-ink">{selectedLocation?.name ?? "No location selected"}</h2>
-            <p className="text-xs text-muted">
+            <h2 className="text-base font-bold text-ink xl:max-w-[14rem] xl:truncate" title={selectedLocation?.name}>{selectedLocation?.name ?? "No location selected"}</h2>
+            <p className={`text-xs text-muted ${data?.businessDate ? "xl:sr-only" : ""}`}>
               {data?.businessDate ? `Business date ${formatDate(data.businessDate)}` : "Choose a location to start the close."}
             </p>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[24rem]">
+          <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[24rem] xl:flex xl:min-w-0 xl:shrink-0 xl:items-center xl:gap-3">
             {locationOptions.length > 1 ? (
-              <label className="block">
-                <span className="text-sm font-semibold text-ink">Workspace location</span>
+              <label className="block xl:flex xl:items-center xl:gap-2">
+                <span className="whitespace-nowrap text-sm font-semibold text-ink">Workspace location</span>
                 <select
-                  className="input mt-1"
+                  className="input mt-1 xl:mt-0 xl:w-48"
                   value={selectedLocationId ?? ""}
                   onChange={(event) => {
                     const nextLocationId = Number(event.target.value);
@@ -323,10 +323,10 @@ export function PilotDailyClosePage() {
                 </select>
               </label>
             ) : null}
-            <label className="block">
-              <span className="text-sm font-semibold text-ink">Business date</span>
+            <label className="block xl:flex xl:items-center xl:gap-2">
+              <span className="whitespace-nowrap text-sm font-semibold text-ink">Business date</span>
               <ThemedDateTimeInput
-                className="input mt-1"
+                className="input mt-1 xl:mt-0"
                 type="date"
                 value={selectedBusinessDate}
                 onChange={(event) => {
@@ -338,7 +338,7 @@ export function PilotDailyClosePage() {
             </label>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 xl:mt-0 xl:border-t-0 xl:pt-0">
           {currentSession && !completed ? (
             <>
               <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={saving !== null || loading || finalizeBlocked} onClick={() => { setFinalizeError(null); setConfirmingFinalize(true); }}>
@@ -358,6 +358,21 @@ export function PilotDailyClosePage() {
               Cannot complete yet: {blockers.length ? blockers.map((b) => b.message).join(" ") : "Flowtally has not verified this day's figures."}
             </p>
           ) : null}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm xl:mt-0" data-testid="daily-close-provider-status">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">{isClover ? "Clover" : "Square"}</p>
+          {isClover ? (
+            <>
+              <Badge tone={cloverConnected ? "success" : "neutral"}>{cloverStatus}</Badge>
+              <Badge tone={providerMapped ? "success" : "warning"}>{providerMapped ? "Location mapped" : "Location unmapped"}</Badge>
+            </>
+          ) : (
+            <>
+              <Badge tone={squareConnected ? "success" : "neutral"}>{squareStatus}</Badge>
+              <Badge tone={!squareSnapshotReady ? "neutral" : locationMapped ? "success" : "warning"}>{!squareSnapshotReady ? "Checking mapping…" : locationMapped ? "Location mapped" : "Location unmapped"}</Badge>
+              {squareSynced ? <Badge tone="neutral">Synced</Badge> : null}
+            </>
+          )}
         </div>
       </Card>
 
@@ -660,31 +675,10 @@ export function PilotDailyClosePage() {
 
         <div className="space-y-4 xl:sticky xl:top-4" data-testid="daily-close-side-column">
           <Card className="workspace-card">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-muted">{isClover ? "Clover" : "Square"}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-sm">
-                  {isClover ? (
-                    <>
-                      <Badge tone={cloverConnected ? "success" : "neutral"}>{cloverStatus}</Badge>
-                      <Badge tone={providerMapped ? "success" : "warning"}>{providerMapped ? "Location mapped" : "Location unmapped"}</Badge>
-                    </>
-                  ) : (
-                    <>
-                      <Badge tone={squareConnected ? "success" : "neutral"}>{squareStatus}</Badge>
-                      <Badge tone={!squareSnapshotReady ? "neutral" : locationMapped ? "success" : "warning"}>{!squareSnapshotReady ? "Checking mapping…" : locationMapped ? "Location mapped" : "Location unmapped"}</Badge>
-                      {squareSynced ? <Badge tone="neutral">Synced</Badge> : null}
-                    </>
-                  )}
-                </div>
-              </div>
-              <Link className="font-semibold text-ink underline" to="/app/square">{isClover ? "Open Clover settings →" : "Open Square →"}</Link>
+            <div className="xl:sr-only">
+              <SectionHeader title="Calendar" />
             </div>
-          </Card>
-
-          <Card className="workspace-card">
-            <SectionHeader title="Calendar" description="Pick a business date to open or review its close." />
-            <div className="mt-4">
+            <div className="mt-1 xl:mt-0">
               <DailyCloseCalendar
                 month={calendarMonth}
                 sessions={history}
