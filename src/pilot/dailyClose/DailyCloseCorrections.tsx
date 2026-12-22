@@ -141,16 +141,22 @@ export function DailyCloseCorrections({
       ) : null}
       {canCorrect && open ? (
         <Modal title="Correct completed close" size="small" onClose={() => { if (!busy) setOpen(false); }}>
-          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-label="Correct completed close">
+          <form
+            className="space-y-3"
+            onSubmit={(event) => { event.preventDefault(); void submit(); }}
+            // Focus scrolling ignores the pinned footer; scrollIntoView honours the fields' scroll margins.
+            onFocus={(event) => { if (event.target.matches("input, textarea")) event.target.scrollIntoView?.({ block: "nearest" }); }}
+            aria-label="Correct completed close"
+          >
             <label className="block"><span className="text-sm font-semibold text-ink">Counted cash</span>
-              <input className="input mt-1" type="number" inputMode="decimal" min="0" step="0.01" value={cash} disabled={busy} onChange={(e) => edit(() => setCash(e.target.value))} aria-invalid={cashInvalid} />
+              <input className="input mt-1 scroll-mb-48 scroll-mt-16" type="number" inputMode="decimal" min="0" step="0.01" value={cash} disabled={busy} onChange={(e) => edit(() => setCash(e.target.value))} aria-invalid={cashInvalid} />
             </label>
             {expectedCash != null && cashNumber != null && !cashInvalid ? <p className="text-xs text-muted">Over / short will be recalculated by Flowtally against expected cash {formatMoney(expectedCash)}.</p> : null}
             <label className="block"><span className="text-sm font-semibold text-ink">Notes</span>
-              <textarea className="input mt-1 w-full" rows={2} value={notes} disabled={busy} onChange={(e) => edit(() => setNotes(e.target.value))} />
+              <textarea className="input mt-1 w-full scroll-mb-48 scroll-mt-16" rows={2} value={notes} disabled={busy} onChange={(e) => edit(() => setNotes(e.target.value))} />
             </label>
             <label className="block"><span className="text-sm font-semibold text-ink">Reason for correction (required, at least {MIN_REASON} characters)</span>
-              <textarea className="input mt-1 w-full" rows={2} value={reason} disabled={busy} onChange={(e) => edit(() => setReason(e.target.value))} />
+              <textarea className="input mt-1 w-full scroll-mb-48 scroll-mt-16" rows={2} value={reason} disabled={busy} onChange={(e) => edit(() => setReason(e.target.value))} />
             </label>
             <div className="sticky bottom-0 -mx-3 -mb-3 space-y-2 border-t border-line bg-white p-3 sm:-mx-4 sm:-mb-4 sm:px-4">
               {!cashChanged && !notesChanged ? <p className="text-xs text-muted">Change counted cash or notes to enable saving.</p> : null}

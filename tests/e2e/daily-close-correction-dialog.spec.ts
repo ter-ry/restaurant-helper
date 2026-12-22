@@ -83,6 +83,9 @@ for (const viewport of VIEWPORTS) {
 
       // While saving, the dialog cannot be dismissed, so the outcome is never lost.
       await expect(cancel).toBeDisabled();
+      // The disabled submit button drops focus; Tab must not carry it to the page behind the dialog.
+      await page.keyboard.press("Tab");
+      expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
       await page.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Close Correct completed close" }).click();
       await expect(dialog).toBeVisible();
@@ -99,5 +102,43 @@ for (const viewport of VIEWPORTS) {
       await expect(dialog).toHaveCount(0);
       await expect(trigger).toBeFocused();
     });
+  });
+}
+
+/** Short screens (landscape phone, zoomed desktop, keyboard open): the pinned footer must not cover the field in use. */
+for (const viewport of [{ width: 390, height: 480 }, { width: 844, height: 390 }, { width: 640, height: 360 }, { width: 320, height: 568 }]) {
+  test(`tabbing through the correction dialog keeps each field visible at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const world = await installWorld(page);
+    await page.goto(`/app/daily-close?locationId=7&businessDate=${DATE}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Correct counted cash or notes" }).click();
+    const dialog = page.getByRole("dialog", { name: "Correct completed close" });
+    const cash = dialog.getByLabel("Counted cash");
+    const notes = dialog.getByRole("textbox", { name: "Notes" });
+    const reason = dialog.getByLabel(/Reason for correction/);
+    const uncovered = (field: typeof cash) =>
+      expect.poll(() => field.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return [box.top + 2, box.bottom - 2].every((y) => document.elementFromPoint(box.left + box.width / 2, y) === element);
+      })).toBe(true);
+    const tabThrough = async () => {
+      await dialog.getByRole("button", { name: "Close Correct completed close" }).focus();
+      for (const field of [cash, notes, reason]) {
+        await page.keyboard.press("Tab");
+        await expect(field).toBeFocused();
+        await uncovered(field);
+      }
+    };
+
+    await tabThrough();
+    // A failed save makes the footer taller.
+    await cash.fill("250");
+    await reason.fill("Float drawer was miscounted");
+    await dialog.getByRole("button", { name: "Save correction" }).click();
+    await expect.poll(() => world.corrections).toBe(1);
+    world.release();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.locator(".pilot-modal-body").evaluate((element) => { element.closest("section")!.scrollTop = 0; });
+    await tabThrough();
   });
 }
