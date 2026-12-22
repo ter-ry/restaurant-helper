@@ -817,11 +817,11 @@ export function PilotReorderPlanPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block">
                 <span className="text-sm font-semibold text-ink">Plan name</span>
-                <input className={`input mt-1 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} value={draft.name} onChange={(event) => setDraft((current) => (current ? { ...current, name: event.target.value } : current))} disabled={draft.status !== "Draft"} />
+                <input className={`input mt-1 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} value={draft.name} onChange={(event) => { const { value } = event.target; setDraft((current) => (current ? { ...current, name: value } : current)); }} disabled={draft.status !== "Draft"} />
               </label>
               <label className="block">
                 <span className="text-sm font-semibold text-ink">Plan notes</span>
-                <textarea className={`input mt-1 min-h-10 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} rows={1} placeholder="Optional plan note" value={draft.notes} onChange={(event) => setDraft((current) => (current ? { ...current, notes: event.target.value } : current))} disabled={draft.status !== "Draft"} />
+                <textarea className={`input mt-1 min-h-10 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} rows={1} placeholder="Optional plan note" value={draft.notes} onChange={(event) => { const { value } = event.target; setDraft((current) => (current ? { ...current, notes: value } : current)); }} disabled={draft.status !== "Draft"} />
               </label>
             </div>
 
@@ -907,18 +907,18 @@ export function PilotReorderPlanPage() {
                         <div className="mt-4 grid gap-3 md:grid-cols-4">
                           <label className="block">
                             <span className="text-xs font-bold uppercase tracking-wide text-muted">Order qty ({line.purchaseUnit})</span>
-                            <input className={`input mt-1 w-24 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} min="0" step={purchaseQuantityStep(line.purchaseUnit)} type="number" value={line.orderQuantity} onChange={(event) => updateLine(line.id, (current) => ({ ...current, orderQuantity: Number(event.target.value) }))} disabled={draft.status !== "Draft"} />
+                            <input className={`input mt-1 w-24 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} min="0" step={purchaseQuantityStep(line.purchaseUnit)} type="number" value={line.orderQuantity} onChange={(event) => { const orderQuantity = Number(event.target.value); updateLine(line.id, (current) => ({ ...current, orderQuantity })); }} disabled={draft.status !== "Draft"} />
                           </label>
                           <label className="block">
                             <span className="text-xs font-bold uppercase tracking-wide text-muted">Exclude</span>
                             <div className={`mt-1 flex h-10 items-center rounded-xl border px-3 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : "border-line bg-slate-50"}`}>
-                              <input checked={line.excluded} disabled={draft.status !== "Draft"} type="checkbox" onChange={(event) => updateLine(line.id, (current) => ({ ...current, excluded: event.target.checked }))} />
+                              <input checked={line.excluded} disabled={draft.status !== "Draft"} type="checkbox" onChange={(event) => { const { checked: excluded } = event.target; updateLine(line.id, (current) => ({ ...current, excluded })); }} />
                               <span className="ml-2 text-sm text-muted">Do not include in this order</span>
                             </div>
                           </label>
                           <label className="block md:col-span-2">
                             <span className="text-xs font-bold uppercase tracking-wide text-muted">Line notes</span>
-                            <input className={`input mt-1 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} value={line.notes} onChange={(event) => updateLine(line.id, (current) => ({ ...current, notes: event.target.value }))} disabled={draft.status !== "Draft"} />
+                            <input className={`input mt-1 ${draft.status !== "Draft" ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500" : ""}`} value={line.notes} onChange={(event) => { const { value } = event.target; updateLine(line.id, (current) => ({ ...current, notes: value })); }} disabled={draft.status !== "Draft"} />
                           </label>
                         </div>
 
@@ -986,7 +986,7 @@ export function PilotReorderPlanPage() {
                       {suggestion ? <p className="mt-1 text-sm text-muted">Current recommendation: {row.proposedQuantity == null ? "Unavailable" : `${formatNumber(row.proposedQuantity)} ${suggestion.purchaseUnit ?? row.line.purchaseUnit}`} · {row.currentUnitPrice == null ? "Unknown price" : `${formatMoney(row.currentUnitPrice)} per ${suggestion.purchaseUnit ?? row.line.purchaseUnit}`} · {row.proposedCost == null ? "No automatic estimate" : `known at saved price: ${formatMoney(row.proposedCost)}`}</p> : <p className="mt-1 text-sm text-muted">Current recommendation: No longer recommended at the current stock level.</p>}
                       {suggestion ? <p className="mt-1 text-xs text-muted">On hand {formatNumber(suggestion.currentQuantity)} {suggestion.unit} · PAR {formatNumber(suggestion.parLevel)} {suggestion.unit} · {suggestion.stockStatus}</p> : null}
                     </div>
-                    {row.safeToApply ? <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={checked} onChange={(event) => setSelectedRecommendationIds((current) => { const next = new Set(current); if (event.target.checked) next.add(row.line.id); else next.delete(row.line.id); return next; })} /> Apply</label> : <Badge tone="warning">Review manually</Badge>}
+                    {row.safeToApply ? <label className="flex items-center gap-2 text-sm font-semibold text-ink"><input type="checkbox" checked={checked} onChange={(event) => { const selected = event.target.checked; setSelectedRecommendationIds((current) => { const next = new Set(current); if (selected) next.add(row.line.id); else next.delete(row.line.id); return next; }); }} /> Apply</label> : <Badge tone="warning">Review manually</Badge>}
                   </div>
                   <p className="mt-2 text-xs text-muted">{row.reason}</p>
                 </div>

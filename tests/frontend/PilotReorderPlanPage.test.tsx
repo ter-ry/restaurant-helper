@@ -104,10 +104,13 @@ function createPlan(status: "Draft" | "Prepared" | "Completed", id: number): Pil
   };
 }
 
+let runInsideReactEvent: () => void = () => {};
+
 function renderPage(path = "/app/reorder-plan") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <PilotReorderPlanPage />
+      <button type="button" onClick={() => runInsideReactEvent()}>test: run inside React event</button>
     </MemoryRouter>,
   );
 }
@@ -408,6 +411,67 @@ describe("PilotReorderPlanPage", () => {
     fireEvent.change(screen.getByLabelText("Order qty (case)"), { target: { value: "6" } });
     expect(screen.getByText("$54.00 estimated")).toBeVisible();
     expect(mockApi.updatePilotReorderPlan).not.toHaveBeenCalled();
+  });
+
+  // React normally runs a queued state updater before it puts a controlled field back to its old value, but not
+  // when effects from an earlier commit are still pending. This forces that order: the edit is made inside
+  // another React event (so nothing renders yet) and the field is restored before the updater can run.
+  const changeThenRestore = (field: HTMLElement, change: () => void) => {
+    const input = field as HTMLInputElement;
+    const { value, checked } = input;
+    runInsideReactEvent = () => {
+      // Something else must already be queued, otherwise React runs the updater immediately.
+      fireEvent.change(screen.getByLabelText("Search inventory to add"), { target: { value: "queued" } });
+      change();
+      if (input.type === "checkbox") input.checked = checked;
+      else input.value = value;
+    };
+    fireEvent.click(screen.getByRole("button", { name: "test: run inside React event", hidden: true }));
+  };
+
+  it.each([
+    ["plan name", () => screen.getByLabelText("Plan name"), "Friday order", { name: "Friday order" }],
+    ["plan notes", () => screen.getByDisplayValue("Plan notes"), "Call before 10", { notes: "Call before 10" }],
+    ["order quantity", () => screen.getByLabelText("Order qty (case)"), "6", { lines: [{ orderQuantity: 6 }] }],
+    ["line notes", () => screen.getByDisplayValue("Order if under par"), "Small only", { lines: [{ notes: "Small only" }] }],
+  ])("keeps an edit to %s when its state update is applied later", async (_field, element, value, expected) => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Week 1 draft/ }));
+    await screen.findByText("Draft reorder plan opened.");
+    const target = element();
+
+    changeThenRestore(target, () => fireEvent.change(target, { target: { value } }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mockApi.updatePilotReorderPlan).toHaveBeenCalledTimes(1));
+    expect(mockApi.updatePilotReorderPlan.mock.calls[0]?.[1]).toMatchObject(expected);
+  });
+
+  it("keeps the Exclude choice when its state update is applied later", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Week 1 draft/ }));
+    await screen.findByText("Draft reorder plan opened.");
+    const exclude = screen.getByRole("checkbox", { name: /Do not include/ });
+
+    changeThenRestore(exclude, () => fireEvent.click(exclude));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(mockApi.updatePilotReorderPlan).toHaveBeenCalledTimes(1));
+    expect(mockApi.updatePilotReorderPlan.mock.calls[0]?.[1]).toMatchObject({ lines: [{ excluded: true }] });
+  });
+
+  it("keeps the Apply choice when its state update is applied later", async () => {
+    mockApi.fetchPilotReorderPlan.mockResolvedValue({ suggestions: [createSuggestion({ suggestedPurchaseQuantity: 7 })], groupedBySupplier: [], inventoryItems: [] });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Week 1 draft/ }));
+    await screen.findByText("Draft reorder plan opened.");
+    fireEvent.click(screen.getByRole("button", { name: "Review recommendation changes" }));
+    const apply = await screen.findByRole("checkbox", { name: "Apply" });
+
+    changeThenRestore(apply, () => fireEvent.click(apply));
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply selected changes" }));
+    expect(await screen.findByDisplayValue("7")).toBeVisible();
   });
 
   it("uses stock units per purchase unit for conversion labels", async () => {
