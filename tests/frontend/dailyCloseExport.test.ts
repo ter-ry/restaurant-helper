@@ -3,7 +3,7 @@ import { buildCsv } from "../../src/lib/reportExports";
 import { buildDailyCloseCsvRows, dailyCloseCsvFilename, downloadDailyCloseCsv } from "../../src/lib/dailyCloseExport";
 import type { PilotDailyCloseSession } from "../../src/pilot/pilotApi";
 
-const HEADER = "businessDate,location,status,completedAt,grossSales,discounts,tax,tips,refunds,netSales,orders,cancelledOrders,expectedCash,countedCash,cashVariance,cashVarianceStatus,cashVarianceUnavailableReason,squareClosedDrawerCash,squareCountDifference,observedExpectedCashUnverified,notes";
+const HEADER = "businessDate,location,status,completedAt,salesStatus,salesStatusReason,grossSales,discounts,tax,tips,refunds,netSales,orders,cancelledOrders,expectedCash,countedCash,cashVariance,cashVarianceStatus,cashVarianceUnavailableReason,squareClosedDrawerCash,squareCountDifference,observedExpectedCashUnverified,notes";
 
 function session(summarySnapshot: Record<string, unknown>, over: Partial<PilotDailyCloseSession> = {}): PilotDailyCloseSession {
   return {
@@ -12,7 +12,7 @@ function session(summarySnapshot: Record<string, unknown>, over: Partial<PilotDa
   } as PilotDailyCloseSession;
 }
 
-const SALES = { grossSales: 1000, discounts: 50, tax: 123.5, tips: 80, refunds: 40, netSales: 910, orders: 42, cancelledOrders: 2 };
+const SALES = { grossSales: 1000, discounts: 50, tax: 123.5, tips: 80, refunds: 40, netSales: 910, orders: 42, cancelledOrders: 2, salesStatus: "available" };
 const csv = (s: PilotDailyCloseSession) => buildCsv(buildDailyCloseCsvRows(s, "Queen St Cafe"));
 
 describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
@@ -23,7 +23,7 @@ describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
     }));
     expect(out).toBe([
       HEADER,
-      "2026-08-30,Queen St Cafe,COMPLETED,2026-08-31T02:00:00+00:00,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,500.00,490.00,-10.00,available,,495.00,-5.00,,",
+      "2026-08-30,Queen St Cafe,COMPLETED,2026-08-31T02:00:00+00:00,available,,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,500.00,490.00,-10.00,available,,495.00,-5.00,,",
     ].join("\n"));
   });
 
@@ -36,7 +36,7 @@ describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
       },
     }));
     expect(out.split("\n")[1]).toBe(
-      "2026-08-30,Queen St Cafe,COMPLETED,2026-08-31T02:00:00+00:00,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,,480.00,,unavailable,A Square cash drawer is still open for this business date. Expected cash can be verified once every drawer is closed.,,,500.00,",
+      "2026-08-30,Queen St Cafe,COMPLETED,2026-08-31T02:00:00+00:00,available,,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,,480.00,,unavailable,A Square cash drawer is still open for this business date. Expected cash can be verified once every drawer is closed.,,,500.00,",
     );
   });
 
@@ -51,7 +51,7 @@ describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
 
   it("exports no cash figures at all when Square gave no cash evidence, but keeps a genuine zero-sales day as 0.00", () => {
     const row = buildDailyCloseCsvRows(session({
-      sales: { grossSales: 0, discounts: 0, tax: 0, tips: 0, refunds: 0, netSales: 0, orders: 0, cancelledOrders: 0 },
+      sales: { grossSales: 0, discounts: 0, tax: 0, tips: 0, refunds: 0, netSales: 0, orders: 0, cancelledOrders: 0, salesStatus: "available" },
       cashReconciliation: { status: "unavailable", expectedCash: null, overShort: null },
     }), "Queen St Cafe")[0];
     expect(row).toMatchObject({ grossSales: "0.00", netSales: "0.00", orders: "0", expectedCash: "", countedCash: "", cashVariance: "", cashVarianceStatus: "unavailable" });
@@ -59,7 +59,7 @@ describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
   });
 
   it("leaves sales cells empty (not zero) when the frozen snapshot has no figure for them", () => {
-    const row = buildDailyCloseCsvRows(session({ sales: { netSales: 910 } }), "Queen St Cafe")[0];
+    const row = buildDailyCloseCsvRows(session({ sales: { netSales: 910, salesStatus: "available" } }), "Queen St Cafe")[0];
     expect(row).toMatchObject({ grossSales: "", tax: "", tips: "", refunds: "", orders: "", netSales: "910.00" });
   });
 
@@ -92,5 +92,67 @@ describe("completed Daily Close CSV (frozen snapshot, exact values)", () => {
   it("names the file from the location and business date", () => {
     expect(dailyCloseCsvFilename(session({}), "Queen St Cafe & Bar!")).toBe("flowtally-daily-close-queen-st-cafe-bar-2026-08-30.csv");
     expect(dailyCloseCsvFilename(session({}), "  ")).toBe("flowtally-daily-close-location-2026-08-30.csv");
+  });
+});
+
+const SALES_CELLS = ["grossSales", "discounts", "tax", "tips", "refunds", "netSales", "orders", "cancelledOrders"] as const;
+const BLANK_SALES = Object.fromEntries(SALES_CELLS.map((key) => [key, ""]));
+const row = (summary: Record<string, unknown>, over: Partial<PilotDailyCloseSession> = {}) => buildDailyCloseCsvRows(session(summary, over), "Queen St Cafe")[0];
+
+describe("completed Daily Close CSV sales verification (#432)", () => {
+  // The shape found in live QA: sales recorded unavailable while the frozen record still carries raw amounts.
+  const unverified = {
+    sales: { grossSales: 180, discounts: 2.7, tax: 0, tips: 4.5, refunds: 0, netSales: 181.8, orders: 8, cancelledOrders: 0, salesStatus: "unavailable", salesUnavailableReason: "Orders for this business date have not been imported from Square yet, so sales cannot be confirmed." },
+    cashReconciliation: { expectedCash: null, overShort: null, varianceStatus: "unavailable", partialExpectedCash: 181.8 },
+  };
+
+  it("writes no unverified Square amount or order count, gives the recorded reason and keeps the cash evidence", () => {
+    const saved = session(unverified);
+    const exported = buildDailyCloseCsvRows(saved, "Queen St Cafe")[0];
+    expect(exported).toMatchObject({ ...BLANK_SALES, salesStatus: "unavailable", salesStatusReason: unverified.sales.salesUnavailableReason, observedExpectedCashUnverified: "181.80", businessDate: "2026-08-30", location: "Queen St Cafe" });
+    expect(saved.summarySnapshot).toEqual(unverified); // the frozen record is read, never rewritten
+    expect((saved.summarySnapshot.sales as { netSales: number }).netSales).toBe(181.8);
+  });
+
+  it("does not turn unavailable zeros into a $0 day", () => {
+    expect(row({ sales: { grossSales: 0, netSales: 0, orders: 0, salesStatus: "unavailable" } })).toMatchObject({ ...BLANK_SALES, salesStatus: "unavailable", salesStatusReason: "Sales could not be verified for this business date." });
+  });
+
+  it("ignores a later live verdict: the frozen unavailable status decides", () => {
+    const saved = session(unverified);
+    saved.currentSnapshot = { sales: { ...unverified.sales, salesStatus: "available" } } as never;
+    expect(buildDailyCloseCsvRows(saved, "Queen St Cafe")[0]).toMatchObject({ netSales: "", salesStatus: "unavailable" });
+  });
+
+  it.each([
+    ["no verification field", { sales: { netSales: 910, orders: 42 } }],
+    ["a non-object sales value", { sales: 1840 }],
+    ["an unrecognised status", { sales: { netSales: 910, salesStatus: "pending" } }],
+    ["a Clover record without netSalesAvailable", { provider: "clover", sales: { netSales: 910, orders: 42 } }],
+  ])("treats a legacy record with %s as unknown", (_label, summary) => {
+    expect(row(summary)).toMatchObject({ ...BLANK_SALES, salesStatus: "unknown", salesStatusReason: "This saved close does not record whether sales were verified, so sales figures are not exported." });
+  });
+
+  const clover = (sales: Record<string, unknown>) => ({
+    provider: "clover",
+    sales: { provider: "clover", netSalesAvailable: true, netSales: 250, tax: 32.5, tips: 10, orders: 6, grossSales: null, discounts: null, refunds: null, cancelledOrders: null, exceptions: [], ...sales },
+  });
+
+  it("exports verified Clover figures and leaves what Clover does not provide empty", () => {
+    expect(row(clover({ exceptions: [{ orderId: 1, reason: "cancelled" }, { orderId: 2, reason: "cash_tender_unavailable" }] })))
+      .toMatchObject({ salesStatus: "available", salesStatusReason: "", netSales: "250.00", tax: "32.50", tips: "10.00", orders: "6", grossSales: "", discounts: "", refunds: "", cancelledOrders: "" });
+  });
+
+  it("writes no Clover count or amount when net sales are unavailable", () => {
+    expect(row(clover({ netSalesAvailable: false, netSales: null }))).toMatchObject({ ...BLANK_SALES, salesStatus: "unavailable" });
+  });
+
+  it("does not report a Clover day with no counted orders as zero sales", () => {
+    expect(row(clover({ netSales: 0, tax: 0, tips: 0, orders: 0 }))).toMatchObject({ ...BLANK_SALES, salesStatus: "unavailable", salesStatusReason: "No counted Clover orders were stored for this business date, so sales cannot be confirmed." });
+  });
+
+  it("labels Clover figures partial when orders needing review were left out, counting each order once", () => {
+    expect(row(clover({ exceptions: [{ orderId: 9, reason: "refund_present" }, { orderId: 9, reason: "needs_review" }, { orderId: 10, reason: "incomplete_evidence" }] })))
+      .toMatchObject({ salesStatus: "partial", salesStatusReason: "2 Clover order(s) needing review are not fully included in these sales figures.", netSales: "250.00", orders: "6" });
   });
 });
