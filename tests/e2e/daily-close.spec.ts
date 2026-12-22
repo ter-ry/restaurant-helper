@@ -17,6 +17,9 @@ type World = {
   /** Audited corrections to a completed close (server-side truth; survives reloads). */
   corrections: { id: number; sequence: number; reason: string; key: string; before: any; after: any }[];
   failCorrectionOnce: boolean;
+  /** Business date the fake server answers with; defaults to the fixture DATE. */
+  businessDate?: string;
+  locations?: typeof LOCATIONS;
 };
 
 const ORG = { id: 42, name: "Showcase Cafe", lifecycleStatus: "ACTIVE", setupStatus: "COMPLETE", subscriptionStatus: "ACTIVE", setupTemplateKey: "GENERIC_RESTAURANT", setupFeeStatus: "confirmed", isProspect: false, activeAt: "2026-01-01T00:00:00Z", setupCompletedAt: "2026-01-01T00:00:00Z" };
@@ -55,7 +58,7 @@ function closePayload(world: World) {
     square: { squareStatus: "Connected", squareSynced: true, locationMapped: true },
   };
   const session = s && {
-    id: s.id, organizationId: 42, locationId: 7, businessDate: DATE, status: s.status, summarySnapshot: {}, usageSnapshot: {}, exceptionsSnapshot: [],
+    id: s.id, organizationId: 42, locationId: 7, businessDate: world.businessDate ?? DATE, status: s.status, summarySnapshot: {}, usageSnapshot: {}, exceptionsSnapshot: [],
     notes: s.notes, completedAt: s.completedAt, completedByUserId: null, createdByUserId: 1, createdAt: null, updatedAt: null, currentSnapshot: snapshot,
   };
   const last = world.corrections[world.corrections.length - 1];
@@ -64,7 +67,7 @@ function closePayload(world: World) {
     : null;
   return {
     ...(world.corrections.length ? { corrections: world.corrections.map((c) => ({ id: c.id, sequence: c.sequence, createdAt: "2026-11-16T12:00:00Z", actorUserId: 1, reason: c.reason, before: c.before, after: c.after })), effectiveSnapshot: effective } : {}),
-    session, snapshot, usage: snapshot.usage, exceptions: [], businessDate: DATE, location: { id: 7, name: "Queen St Cafe", timezone: "America/Toronto" },
+    session, snapshot, usage: snapshot.usage, exceptions: [], businessDate: world.businessDate ?? DATE, location: { id: 7, name: "Queen St Cafe", timezone: "America/Toronto" },
     history: session ? [session] : [], square: null,
   };
 }
@@ -91,7 +94,8 @@ async function installWorld(page: Page, world: World) {
     }
     if (pathname === "/api/auth/csrf") return json(route, { csrfToken: "csrf-token" });
     if (pathname.startsWith("/api/organizations")) {
-      const bundle = { organization: ORG, restaurantLocations: LOCATIONS, currentLocation: LOCATIONS[0], membershipRole: "owner", enabledModuleKeys: MODULES };
+      const locations = world.locations ?? LOCATIONS;
+      const bundle = { organization: ORG, restaurantLocations: locations, currentLocation: locations[0], membershipRole: "owner", enabledModuleKeys: MODULES };
       return json(route, {
         organizations: [{ organization: ORG, membershipRole: "owner", selected: true }], currentOrganizationId: ORG.id, currentMembershipId: 1,
         currentLocationId: 7, currentOrganization: bundle, ...bundle,
@@ -280,6 +284,81 @@ for (const viewport of VIEWPORTS) {
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("original-vs-corrected")).toContainText("Balanced");
       await expect(page.getByTestId("correction-audit-trail")).toContainText("Float drawer was miscounted");
+      await expectNoOverflow(page);
+    });
+  });
+}
+
+// #431 viewport-first desktop layout: the whole calendar is usable without scrolling.
+const DESKTOPS = [
+  { width: 1280, height: 720 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+];
+const LONG_LOCATIONS = [
+  { id: 7, name: "Queen Street West Cafe and Catering Kitchen", city: "Toronto", region: "ON", timezone: "America/Toronto" },
+  { id: 8, name: "Dundas Bakery", city: "Toronto", region: "ON", timezone: "America/Toronto" },
+];
+
+for (const viewport of DESKTOPS) {
+  test.describe(`Daily Close desktop layout at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    for (const state of ["no close", "draft", "completed"] as const) {
+      for (const locations of [LOCATIONS, LONG_LOCATIONS]) {
+        test(`a six-week month is fully visible without scrolling (${state}, ${locations.length} location(s))`, async ({ page }) => {
+          // August 2026 starts on a Saturday, so it needs six calendar rows.
+          await page.clock.setFixedTime(new Date("2026-08-31T16:00:00Z"));
+          const world: World = { ...newWorld(), businessDate: "2026-08-15", locations };
+          if (state !== "no close") world.session = { id: 5, status: state === "draft" ? "DRAFT" : "COMPLETED", notes: "", countedCash: null, completedAt: state === "completed" ? "2026-08-16T03:00:00Z" : null };
+          await installWorld(page, world);
+          await page.goto("/app/daily-close?locationId=7&businessDate=2026-08-15", { waitUntil: "domcontentloaded" });
+
+          const calendar = page.getByTestId("daily-close-calendar");
+          await expect(calendar.getByRole("group", { name: /August 2026/ })).toBeVisible();
+          await expect(page.getByText("Loading daily close…")).toHaveCount(0);
+          await expect(calendar.getByRole("button", { name: /\b31, 2026:/ })).toBeInViewport({ ratio: 1 });
+          await expect(calendar.getByRole("button", { name: "Previous month" })).toBeInViewport({ ratio: 1 });
+          await expect(calendar.getByRole("button", { name: "Next month" })).toBeInViewport({ ratio: 1 });
+
+          // Toolbar: date, action and provider state are visible and do not sit on top of each other.
+          const toolbar = page.getByTestId("daily-close-toolbar");
+          const date = toolbar.getByLabel("Business date");
+          await expect(date).toBeInViewport({ ratio: 1 });
+          await expect(page.getByTestId("daily-close-provider-status")).toBeInViewport({ ratio: 1 });
+          if (state !== "completed") {
+            const action = toolbar.getByRole("button", { name: state === "draft" ? "Complete close" : "Start close" });
+            await expect(action).toBeInViewport({ ratio: 1 });
+            const a = (await action.boundingBox())!;
+            const d = (await date.boundingBox())!;
+            expect(a.x >= d.x + d.width || a.x + a.width <= d.x || a.y >= d.y + d.height || a.y + a.height <= d.y).toBe(true);
+          }
+          await expectNoOverflow(page);
+        });
+      }
+    }
+  });
+}
+
+// A failed date change keeps the previous day's figures on screen, so that day must stay named.
+for (const locations of [LOCATIONS, LONG_LOCATIONS]) {
+  test.describe(`Daily Close desktop, failed date change, ${locations.length} location(s)`, () => {
+    test.use({ viewport: { width: 1280, height: 720 } });
+
+    test("the toolbar names the day the figures on screen belong to", async ({ page }) => {
+      const world: World = { ...newWorld(), locations, session: { id: 5, status: "DRAFT", notes: "", countedCash: null, completedAt: null } };
+      await installWorld(page, world);
+      await page.route("**/api/pilot/daily-close?*businessDate=2026-11-10*", (route) => json(route, { error: "Could not load that day." }, 500));
+      await openPage(page);
+      await expect(page.getByRole("heading", { name: "Active daily close" })).toBeVisible();
+
+      await page.getByTestId("daily-close-calendar").getByRole("button", { name: /^Nov 10, 2026:/ }).click();
+      await expect(page.getByRole("alert")).toBeVisible();
+
+      const loaded = page.getByTestId("daily-close-toolbar").getByText(/^Business date Nov\.? 15\b/);
+      await expect(loaded).toBeInViewport({ ratio: 1 });
+      // A screen-reader-only element is 1px square, which still counts as "in viewport".
+      expect((await loaded.boundingBox())!.width).toBeGreaterThan(50);
       await expectNoOverflow(page);
     });
   });
