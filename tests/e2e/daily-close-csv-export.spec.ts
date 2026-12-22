@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 /**
@@ -39,13 +38,22 @@ async function open(page: Page, sales: Record<string, unknown>) {
     if (pathname === "/api/pilot/daily-close") return json(route, { session, snapshot, usage: snapshot.usage, exceptions: [], businessDate: "2026-11-15", location: LOCATION, history: [session], square: null });
     return json(route, {});
   });
+  // Keep the Blob the page hands to the browser, so the file content can be read in the test.
+  await page.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      (window as unknown as { exportedBlob: Blob }).exportedBlob = blob as Blob;
+      return create(blob);
+    };
+  });
   await page.goto("/app/daily-close");
   await expect(page.getByRole("button", { name: "Download close CSV" })).toBeVisible();
 }
 
 async function downloadRow(page: Page) {
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download close CSV" }).click()]);
-  const [header, line] = (await readFile(await download.path(), "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download close CSV" }).click()]);
+  const text = await page.evaluate(() => (window as unknown as { exportedBlob: Blob }).exportedBlob.text());
+  const [header, line] = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
   // Only the sales reason can contain commas here, and it is quoted.
   const cells = line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)!.map((cell) => cell.replace(/,$/, "").replace(/^"|"$/g, ""));
   return Object.fromEntries(header.split(",").map((key, index) => [key, cells[index] ?? ""]));
