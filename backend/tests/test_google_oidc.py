@@ -241,3 +241,33 @@ def test_google_callback_server_failure_does_not_leak_details(app, client, monke
 
     _assert_back_to_login(client, response, "failed")
     assert "secret" not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    "query,expires_at",
+    [
+        ("state=state&code=test-code", "2000-01-01T00:00:00+00:00"),
+        ("state=forged&code=test-code", "2999-01-01T00:00:00+00:00"),
+        ("error=access_denied&state=forged", "2999-01-01T00:00:00+00:00"),
+        ("error=access_denied&state=state", "2999-01-01T00:00:00+00:00"),
+    ],
+)
+def test_google_callback_keeps_the_message_for_a_signed_in_user(app, client, monkeypatch, query, expires_at):
+    _enable_google(app)
+    token = client.get("/api/auth/csrf").get_json()["csrfToken"]
+    signed_in = client.post(
+        "/api/auth/login",
+        json={"email": "owner@flowtally.local", "password": "PilotOwner123!"},
+        headers={"X-CSRFToken": token},
+    )
+    assert signed_in.status_code == 200
+    _pending_sign_in(client, expires_at=expires_at)
+    with client.session_transaction() as session:
+        session["google_oidc_purpose"] = "link"
+    monkeypatch.setattr(auth_routes, "exchange_google_code", _no_exchange)
+
+    response = client.get(f"/api/auth/google/callback?{query}")
+
+    # The login page would bounce a signed-in user straight into the app.
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith(f"{FRONTEND}/auth/google/complete?status=error&message=")

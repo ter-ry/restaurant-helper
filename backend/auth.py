@@ -46,9 +46,10 @@ def _google_complete_redirect(*, status: str, message: str | None = None, linked
     return redirect(f"{frontend_origin}/auth/google/complete?{urlencode(params)}", code=303)
 
 
-def _google_error_redirect(code: str, *, purpose: str = "login") -> object:
-    # A signed-in user linking an account would be bounced off the login page and lose the message.
-    if purpose == "link" and current_user.is_authenticated:
+def _google_error_redirect(code: str) -> object:
+    # The login page sends a signed-in user (e.g. one linking an account) straight to the app,
+    # which would drop the message.
+    if current_user.is_authenticated:
         return _google_complete_redirect(status="error", message=GOOGLE_ERROR_MESSAGES[code])
     frontend_origin = str(current_app.config.get("FLOWTALLY_FRONTEND_ORIGIN") or "").rstrip("/")
     return redirect(f"{frontend_origin}/app/login?{urlencode({'googleError': code})}", code=303)
@@ -267,23 +268,22 @@ def google_callback():
         return _google_error_redirect("expired")
     if _google_context_expired(context["expires_at"]) or context["purpose"] not in {"login", "link"}:
         return _google_error_redirect("expired")
-    purpose = context["purpose"]
     if error:
-        return _google_error_redirect("cancelled" if error == "access_denied" else "failed", purpose=purpose)
+        return _google_error_redirect("cancelled" if error == "access_denied" else "failed")
     if not code:
-        return _google_error_redirect("failed", purpose=purpose)
+        return _google_error_redirect("failed")
 
     try:
         tokens = exchange_google_code(code)
         claims = verify_google_id_token(tokens.id_token, nonce=context["nonce"])
     except Exception as exc:
         current_app.logger.warning("Google sign-in failed: %s", type(exc).__name__)
-        return _google_error_redirect("failed", purpose=purpose)
+        return _google_error_redirect("failed")
 
     email = clean_email(str(claims.get("email") or ""))
     subject = str(claims.get("sub") or "").strip()
     if not email or not subject:
-        return _google_error_redirect("failed", purpose=purpose)
+        return _google_error_redirect("failed")
 
     identity = ExternalIdentity.query.filter_by(provider="google", provider_subject=subject).first()
     user = identity.user if identity and identity.user else None
@@ -293,7 +293,7 @@ def google_callback():
             if context["purpose"] == "link" and current_user.is_authenticated and current_user.id == existing_user.id:
                 user = existing_user
             else:
-                return _google_error_redirect("account_conflict", purpose=purpose)
+                return _google_error_redirect("account_conflict")
         else:
             user = User(email=email, is_active=True)
             user.set_password(secrets.token_urlsafe(32))
