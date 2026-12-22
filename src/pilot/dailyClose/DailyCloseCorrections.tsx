@@ -1,4 +1,6 @@
+import { Pencil } from "lucide-react";
 import { useRef, useState } from "react";
+import { Modal } from "../../components/Modal";
 import { SectionHeader } from "../../components/SectionHeader";
 import type { PilotDailyCloseCorrection, PilotDailyCloseEffectiveSnapshot } from "../pilotApi";
 import { formatDateTime, formatMoney } from "../workspace/pilotWorkspaceUtils";
@@ -131,30 +133,35 @@ export function DailyCloseCorrections({
           </ol>
         </div>
       ) : null}
-      {canCorrect && !open ? (
-        <button type="button" className="mt-3 inline-flex min-h-11 items-center rounded-2xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:bg-slate-50" onClick={begin}>
+      {canCorrect ? (
+        <button type="button" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-2xl bg-ink px-4 text-sm font-semibold text-white" onClick={begin}>
+          <Pencil className="h-4 w-4" aria-hidden="true" />
           Correct counted cash or notes
         </button>
       ) : null}
       {canCorrect && open ? (
-        <form className="mt-4 space-y-3 rounded-2xl border border-line bg-slate-50 p-3" onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-label="Correct completed close">
-          <label className="block"><span className="text-sm font-semibold text-ink">Counted cash</span>
-            <input className="input mt-1" type="number" inputMode="decimal" min="0" step="0.01" value={cash} disabled={busy} onChange={(e) => edit(() => setCash(e.target.value))} aria-invalid={cashInvalid} />
-          </label>
-          {expectedCash != null && cashNumber != null && !cashInvalid ? <p className="text-xs text-muted">Over / short will be recalculated by Flowtally against expected cash {formatMoney(expectedCash)}.</p> : null}
-          <label className="block"><span className="text-sm font-semibold text-ink">Notes</span>
-            <textarea className="input mt-1 w-full" rows={2} value={notes} disabled={busy} onChange={(e) => edit(() => setNotes(e.target.value))} />
-          </label>
-          <label className="block"><span className="text-sm font-semibold text-ink">Reason for correction (required, at least {MIN_REASON} characters)</span>
-            <textarea className="input mt-1 w-full" rows={2} value={reason} disabled={busy} onChange={(e) => edit(() => setReason(e.target.value))} />
-          </label>
-          {!cashChanged && !notesChanged ? <p className="text-xs text-muted">Change counted cash or notes to enable saving.</p> : null}
-          {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900" role="alert">{error}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" className="min-h-11 rounded-2xl bg-ink px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!canSubmit}>{busy ? "Saving correction…" : error ? "Retry correction" : "Save correction"}</button>
-            <button type="button" className="min-h-11 rounded-2xl border border-line bg-white px-4 text-sm font-semibold text-ink disabled:opacity-50" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
-          </div>
-        </form>
+        <Modal title="Correct completed close" size="small" onClose={() => { if (!busy) setOpen(false); }}>
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-label="Correct completed close">
+            <label className="block"><span className="text-sm font-semibold text-ink">Counted cash</span>
+              <input className="input mt-1" type="number" inputMode="decimal" min="0" step="0.01" value={cash} disabled={busy} onChange={(e) => edit(() => setCash(e.target.value))} aria-invalid={cashInvalid} />
+            </label>
+            {expectedCash != null && cashNumber != null && !cashInvalid ? <p className="text-xs text-muted">Over / short will be recalculated by Flowtally against expected cash {formatMoney(expectedCash)}.</p> : null}
+            <label className="block"><span className="text-sm font-semibold text-ink">Notes</span>
+              <textarea className="input mt-1 w-full" rows={2} value={notes} disabled={busy} onChange={(e) => edit(() => setNotes(e.target.value))} />
+            </label>
+            <label className="block"><span className="text-sm font-semibold text-ink">Reason for correction (required, at least {MIN_REASON} characters)</span>
+              <textarea className="input mt-1 w-full" rows={2} value={reason} disabled={busy} onChange={(e) => edit(() => setReason(e.target.value))} />
+            </label>
+            <div className="sticky bottom-0 -mx-3 -mb-3 space-y-2 border-t border-line bg-white p-3 sm:-mx-4 sm:-mb-4 sm:px-4">
+              {!cashChanged && !notesChanged ? <p className="text-xs text-muted">Change counted cash or notes to enable saving.</p> : null}
+              {error ? <p className="max-h-24 overflow-y-auto rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900" role="alert">{error}</p> : null}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" className="min-h-11 rounded-2xl border border-line bg-white px-4 text-sm font-semibold text-ink disabled:opacity-50" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+                <button type="submit" className="min-h-11 rounded-2xl bg-ink px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!canSubmit}>{busy ? "Saving correction…" : error ? "Retry correction" : "Save correction"}</button>
+              </div>
+            </div>
+          </form>
+        </Modal>
       ) : null}
     </div>
   );
