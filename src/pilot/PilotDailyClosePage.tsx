@@ -229,7 +229,12 @@ export function PilotDailyClosePage() {
         ? `${formatMoney(recordedWasteCost)} recorded`
         : "No recorded entries";
 
-  const canCorrect = completed && (membershipRole === "owner" || membershipRole === "manager");
+  // A failed or pending load leaves the previous close on screen. Nothing may change it while the selection says otherwise.
+  const loadedLocationName = data?.location?.name ?? selectedLocation?.name ?? "";
+  const showsOtherLocation = Boolean(data?.location && data.location.id !== selectedLocationId);
+  const showsOtherDate = Boolean(data?.businessDate && data.businessDate !== selectedBusinessDate);
+  const showsOtherSelection = showsOtherLocation || showsOtherDate;
+  const canCorrect = completed && !showsOtherSelection && (membershipRole === "owner" || membershipRole === "manager");
   // Tracks which close is on screen so a slow correction/refresh for close A can never overwrite close B.
   const shownCloseRef = useRef<number | null>(null);
   shownCloseRef.current = currentSession?.id ?? null;
@@ -251,7 +256,7 @@ export function PilotDailyClosePage() {
   const blockers = snapshot?.completion?.blockers ?? [];
   const finalizeBlocked = snapshot?.readyToFinalize === false || blockers.length > 0;
   const finalizeSummary = {
-    locationName: selectedLocation?.name ?? data?.location?.name ?? "",
+    locationName: loadedLocationName,
     businessDate: data?.businessDate ? formatDate(data.businessDate) : "",
     netSales: salesUnavailable ? "Unavailable (not verified)" : moneyOrUnavailable(sales.netSales),
     countedCash: countedCashValue == null ? "Not entered" : formatMoney(countedCashValue),
@@ -262,9 +267,6 @@ export function PilotDailyClosePage() {
     setSelectedBusinessDate(sessionDate);
     void load(selectedLocationId ?? undefined, sessionDate);
   };
-
-  // After a failed load the date field already shows the new day while the figures are still the old one's.
-  const showsOtherDate = Boolean(data?.businessDate && data.businessDate !== selectedBusinessDate);
 
   return (
     <div className="workspace-page pilot-daily-close-page">
@@ -291,10 +293,10 @@ export function PilotDailyClosePage() {
 
       <Card className="compact-form p-3 xl:flex xl:flex-wrap xl:items-center xl:gap-x-4 xl:gap-y-2" data-testid="daily-close-toolbar">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between xl:flex-auto">
-          <div className={`flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap ${locationOptions.length > 1 && !showsOtherDate ? "xl:sr-only" : ""}`}>
+          <div className={`flex flex-wrap items-center gap-2 xl:min-w-0 xl:flex-nowrap ${locationOptions.length > 1 && !showsOtherSelection ? "xl:sr-only" : ""}`}>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Location</p>
-            <h2 className="text-base font-bold text-ink xl:max-w-[14rem] xl:truncate" title={selectedLocation?.name}>{selectedLocation?.name ?? "No location selected"}</h2>
-            <p className={`text-xs text-muted ${data?.businessDate && !showsOtherDate ? "xl:sr-only" : ""}`}>
+            <h2 className="text-base font-bold text-ink xl:max-w-[14rem] xl:truncate" title={loadedLocationName}>{loadedLocationName || "No location selected"}</h2>
+            <p className={`text-xs text-muted ${data?.businessDate && !showsOtherSelection ? "xl:sr-only" : ""}`}>
               {data?.businessDate ? `Business date ${formatDate(data.businessDate)}` : "Choose a location to start the close."}
             </p>
           </div>
@@ -344,18 +346,23 @@ export function PilotDailyClosePage() {
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 xl:mt-0 xl:border-t-0 xl:pt-0">
           {currentSession && !completed ? (
             <>
-              <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={saving !== null || loading || finalizeBlocked} onClick={() => { setFinalizeError(null); setConfirmingFinalize(true); }}>
+              <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={saving !== null || loading || finalizeBlocked || showsOtherSelection} onClick={() => { setFinalizeError(null); setConfirmingFinalize(true); }}>
                 <Lock className="h-4 w-4" />
                 Complete close
               </button>
             </>
           ) : !currentSession ? (
-            <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={!selectedLocationId || saving !== null || loadFailed || loading} onClick={() => void openClose()}>
+            <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={!selectedLocationId || saving !== null || loadFailed || loading || showsOtherSelection} onClick={() => void openClose()}>
               <RefreshCw className="h-4 w-4" />
               Start close
             </button>
           ) : null}
           {completed ? <Badge tone="success"><Lock className="mr-1 h-3.5 w-3.5" /> Completed snapshot</Badge> : null}
+          {showsOtherSelection && !loading ? (
+            <p className="text-sm text-amber-900" role="status" data-testid="daily-close-stale">
+              Still showing {loadedLocationName} for {formatDate(data!.businessDate)}. Load your selection before making changes.
+            </p>
+          ) : null}
           {currentSession && !completed && finalizeBlocked ? (
             <p className="text-sm text-amber-900" role="status" data-testid="finalize-blocked">
               Cannot complete yet: {blockers.length ? blockers.map((b) => b.message).join(" ") : "Flowtally has not verified this day's figures."}
@@ -611,7 +618,7 @@ export function PilotDailyClosePage() {
                   <button
                     className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                     type="button"
-                    disabled={completed || !currentSession || saving !== null}
+                    disabled={completed || !currentSession || saving !== null || showsOtherSelection}
                     onClick={() => void saveNotes()}
                   >
                     <Save className="h-4 w-4" />
@@ -621,7 +628,7 @@ export function PilotDailyClosePage() {
                     <button
                       className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50"
                       type="button"
-                      onClick={() => downloadDailyCloseCsv(currentSession, selectedLocation?.name ?? data?.location?.name ?? "")}
+                      onClick={() => downloadDailyCloseCsv(currentSession, loadedLocationName)}
                     >
                       <Download className="h-4 w-4" />
                       Download close CSV
