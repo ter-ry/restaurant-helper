@@ -404,3 +404,41 @@ for (const viewport of VIEWPORTS) {
     }
   });
 }
+
+// A slow response for a selection the operator has already left must not replace what is on screen.
+for (const outcome of ["succeeds", "fails"] as const) {
+  test(`a superseded location load that ${outcome} is ignored, even with the completion dialog open`, async ({ page }) => {
+    const world: World = { ...newWorld(), locations: LONG_LOCATIONS, session: { id: 5, status: "DRAFT", notes: "", countedCash: null, completedAt: null } };
+    await installWorld(page, world);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/pilot/daily-close?*locationId=8*", async (route) => {
+      await held;
+      if (outcome === "fails") return json(route, { error: "Could not load that location." }, 500);
+      const other = closePayload(world);
+      return json(route, { ...other, location: { ...other.location, id: 8, name: "Dundas Bakery" }, session: { ...other.session, id: 9, locationId: 8 } });
+    });
+    await openPage(page);
+    const toolbar = page.getByTestId("daily-close-toolbar");
+    await expect(page.getByRole("heading", { name: "Active daily close" })).toBeVisible();
+
+    await toolbar.getByLabel("Workspace location").selectOption("8");
+    await toolbar.getByLabel("Workspace location").selectOption("7");
+    await toolbar.getByRole("button", { name: "Complete close" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Queen St Cafe");
+
+    const late = page.waitForResponse((response) => response.url().includes("locationId=8"));
+    release();
+    await late;
+    // Give React a chance to apply the late response if it were going to.
+    await page.waitForTimeout(250);
+    await expect(dialog).toContainText("Queen St Cafe");
+    await expect(page.getByTestId("daily-close-stale")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Confirm and complete" }).click();
+    await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
+    expect(world.calls.map((call) => call.path)).toEqual(["/api/pilot/daily-close/5", "/api/pilot/daily-close/5/finalize"]);
+  });
+}

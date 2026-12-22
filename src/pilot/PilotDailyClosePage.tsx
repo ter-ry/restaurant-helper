@@ -75,7 +75,10 @@ export function PilotDailyClosePage() {
   const history = data?.history ?? [];
   const locationOptions = locations;
 
+  // Only the latest load may touch the screen: a slow reply for a selection the operator has left is dropped.
+  const loadSequenceRef = useRef(0);
   const load = async (locationId = selectedLocationId, businessDate = selectedBusinessDate) => {
+    const sequence = ++loadSequenceRef.current;
     if (!locationId) {
       setData(null);
       setCountedCash("");
@@ -88,6 +91,7 @@ export function PilotDailyClosePage() {
     setMessage(null);
     try {
       const response = await fetchPilotDailyClose(locationId, businessDate || null);
+      if (sequence !== loadSequenceRef.current) return;
       setData(response);
       setNotes(response.session?.notes ?? "");
       setSelectedBusinessDate(response.businessDate);
@@ -95,10 +99,11 @@ export function PilotDailyClosePage() {
       const savedCash = response.snapshot?.cashReconciliation?.countedCash ?? response.snapshot?.manualReconciliation?.countedCash;
       setCountedCash(savedCash == null ? "" : String(savedCash));
     } catch (err) {
+      if (sequence !== loadSequenceRef.current) return;
       setError(err instanceof Error ? err.message : "Could not load daily close.");
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequenceRef.current) setLoading(false);
     }
   };
 
@@ -155,7 +160,7 @@ export function PilotDailyClosePage() {
   };
 
   const finalizeClose = async () => {
-    if (!currentSession || saving !== null) {
+    if (!currentSession || saving !== null || showsOtherSelection) {
       return;
     }
     setSaving("finalize");
