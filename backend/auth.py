@@ -11,7 +11,6 @@ from flask_wtf.csrf import generate_csrf
 from .audit import record_audit_event
 from .access import support_grant_for_user
 from .google_oidc import (
-    GoogleOIDCError,
     build_google_authorization_url,
     exchange_google_code,
     generate_google_nonce,
@@ -28,6 +27,13 @@ from .utils import clear_pilot_context, enabled_module_keys_for_organization, ge
 
 bp = Blueprint("auth", __name__)
 INVALID_LOGIN_MESSAGE = "Invalid email or password."
+# Fixed codes the login page turns into messages. Provider text is never put in a URL.
+GOOGLE_ERROR_MESSAGES = {
+    "cancelled": "Google sign-in was cancelled. You can try again.",
+    "expired": "Your Google sign-in attempt expired or was no longer valid. Please try again.",
+    "failed": "We could not complete Google sign-in. Please try again.",
+    "account_conflict": "That Google account is already associated with a different Flowtally account.",
+}
 
 
 def _google_complete_redirect(*, status: str, message: str | None = None, linked: bool = False) -> object:
@@ -38,6 +44,14 @@ def _google_complete_redirect(*, status: str, message: str | None = None, linked
         params["linked"] = "true"
     frontend_origin = str(current_app.config.get("FLOWTALLY_FRONTEND_ORIGIN") or "").rstrip("/")
     return redirect(f"{frontend_origin}/auth/google/complete?{urlencode(params)}", code=303)
+
+
+def _google_error_redirect(code: str, *, purpose: str = "login") -> object:
+    # A signed-in user linking an account would be bounced off the login page and lose the message.
+    if purpose == "link" and current_user.is_authenticated:
+        return _google_complete_redirect(status="error", message=GOOGLE_ERROR_MESSAGES[code])
+    frontend_origin = str(current_app.config.get("FLOWTALLY_FRONTEND_ORIGIN") or "").rstrip("/")
+    return redirect(f"{frontend_origin}/app/login?{urlencode({'googleError': code})}", code=303)
 
 
 @bp.get("/api/auth/csrf")
@@ -213,6 +227,13 @@ def logout() -> tuple[dict[str, bool], int]:
     return {"ok": True}, 200
 
 
+def _google_context_expired(expires_at: str) -> bool:
+    try:
+        return datetime.fromisoformat(expires_at) <= datetime.now(timezone.utc)
+    except (TypeError, ValueError):
+        return True
+
+
 @bp.get("/api/auth/google/start")
 @limiter.limit("10 per minute")
 def google_start() -> object:
@@ -236,29 +257,33 @@ def google_callback():
     query_state = request.args.get("state", "").strip()
     code = request.args.get("code", "").strip()
     error = request.args.get("error", "").strip()
-    if error:
-        return json_error("Google authentication was not completed.", 400)
-    if not query_state or not code:
-        return json_error("Google callback is missing the authorization response.", 400)
+    # Only a callback carrying our state may consume the pending sign-in on the error path,
+    # so a forged "?error=" link cannot cancel an attempt that is still in progress.
+    if error and (not query_state or session.get("google_oidc_state") != query_state):
+        return _google_error_redirect("expired")
 
     context = pop_google_session_context()
-    if not context["state"] or context["state"] != query_state:
-        return json_error("Google login state validation failed.", 400)
-    if not context["expires_at"] or context["purpose"] not in {"login", "link"}:
-        return _google_complete_redirect(status="error", message="Google login session expired.")
+    if not query_state or not context["state"] or context["state"] != query_state:
+        return _google_error_redirect("expired")
+    if _google_context_expired(context["expires_at"]) or context["purpose"] not in {"login", "link"}:
+        return _google_error_redirect("expired")
+    purpose = context["purpose"]
+    if error:
+        return _google_error_redirect("cancelled" if error == "access_denied" else "failed", purpose=purpose)
+    if not code:
+        return _google_error_redirect("failed", purpose=purpose)
 
     try:
         tokens = exchange_google_code(code)
         claims = verify_google_id_token(tokens.id_token, nonce=context["nonce"])
-    except GoogleOIDCError as exc:
-        return _google_complete_redirect(status="error", message=str(exc))
-    except Exception:
-        return _google_complete_redirect(status="error", message="Google login failed.")
+    except Exception as exc:
+        current_app.logger.warning("Google sign-in failed: %s", type(exc).__name__)
+        return _google_error_redirect("failed", purpose=purpose)
 
     email = clean_email(str(claims.get("email") or ""))
     subject = str(claims.get("sub") or "").strip()
     if not email or not subject:
-        return json_error("Google account information was incomplete.", 400)
+        return _google_error_redirect("failed", purpose=purpose)
 
     identity = ExternalIdentity.query.filter_by(provider="google", provider_subject=subject).first()
     user = identity.user if identity and identity.user else None
@@ -268,7 +293,7 @@ def google_callback():
             if context["purpose"] == "link" and current_user.is_authenticated and current_user.id == existing_user.id:
                 user = existing_user
             else:
-                return json_error("That Google account is already associated with a different Flowtally account.", 409)
+                return _google_error_redirect("account_conflict", purpose=purpose)
         else:
             user = User(email=email, is_active=True)
             user.set_password(secrets.token_urlsafe(32))
