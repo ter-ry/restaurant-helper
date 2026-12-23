@@ -89,7 +89,7 @@ function UsageRow({ row, timezone, theoreticalConfirmed }: { row: PilotUsageVari
   return (
     <li className="usage-row border-t border-line px-3 py-2 text-sm first:border-t-0" data-testid={`usage-row-${row.inventoryItemId}`}>
       <div className={`grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4 lg:items-center ${ROW_COLUMNS}`}>
-        <div className="col-span-2 flex min-w-0 items-baseline gap-2 sm:col-span-4 lg:col-span-1"><h3 className="break-words font-semibold text-ink">{row.name}</h3><span className="text-xs text-muted">{row.unit}</span></div>
+        <div className="col-span-2 flex min-w-0 items-baseline gap-2 sm:col-span-4 lg:col-span-1"><h3 className="min-w-0 break-words font-semibold text-ink">{row.name}</h3><span className="text-xs text-muted">{row.unit}</span></div>
         <dl className="contents">
           <Figure label="Theoretical usage" value={theoreticalConfirmed ? `${qty(row.theoreticalUsage)} ${row.unit}` : "Not confirmed"} />
           <Figure label="Count-based usage" value={row.actualUsage == null ? "Unavailable" : `${qty(row.actualUsage)} ${row.unit}`} />
@@ -186,8 +186,8 @@ function UsageVarianceWorkspace({ onUndeployed }: { onUndeployed: () => void }) 
   if (!organization) return <PageLayout title="Usage & Variance" eyebrow="Operations workspace" embedded><Card className="p-6"><h1 className="text-2xl font-bold text-ink">Choose an organization first</h1></Card></PageLayout>;
 
   // The figures always belong to the applied period; say so while the date fields hold something else.
-  const datesPending = startDate !== applied.startDate || endDate !== applied.endDate;
   const ok = report?.status === "ok" ? report : null;
+  const datesPending = ok != null && (startDate !== applied.startDate || endDate !== applied.endDate);
   const salesConfirmed = ok?.coverage.state === "verified" || ok?.coverage.state === "partial";
   return (
     <PageLayout title="Usage & Variance" eyebrow="Operations workspace" className="pilot-usage-shell pilot-usage-compact" embedded>

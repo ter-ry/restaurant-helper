@@ -15,7 +15,7 @@ const VIEWPORTS = [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { 
 const json = (route: Route, payload: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
 
 type Mode = "ok-square" | "ok-clover" | "unconnected" | "conflict" | "forbidden" | "fail-once" | "undeployed";
-type World = { modes: Record<number, Mode>; role: string; modules: string[]; calls: { locationId: number; startDate: string; endDate: string }[]; legacyCalls: number; failing: boolean; delayLocation?: number; mutations: string[]; extraRow?: boolean };
+type World = { modes: Record<number, Mode>; role: string; modules: string[]; calls: { locationId: number; startDate: string; endDate: string }[]; legacyCalls: number; failing: boolean; delayLocation?: number; mutations: string[]; extraRow?: boolean; extraRowName?: string };
 
 const mode0 = (modes: Record<number, Mode>) => Object.values(modes).includes("fail-once");
 const newWorld = (modes: Record<number, Mode>, extra: Partial<World> = {}): World => ({ modes, role: "owner", modules: ["INVENTORY", "MENU_COSTING", "SQUARE_INTEGRATION"], calls: [], legacyCalls: 0, failing: mode0(modes), mutations: [], ...extra });
@@ -60,7 +60,7 @@ async function install(page: Page, world: World) {
       if (mode === "forbidden") return json(route, { error: "You do not have permission." }, 403);
       if (mode === "fail-once" && world.failing) return json(route, { error: "Usage service is temporarily down." }, 503);
       const report = reportFor(mode === "fail-once" ? "ok-square" : mode, locationId, startDate, endDate);
-      if (world.extraRow) (report.rows as unknown[]).push({ inventoryItemId: 3, name: "Lettuce", unit: "head", theoreticalUsage: "1.2000", actualUsage: null, variance: null, variancePercent: null, varianceUnavailableReason: "needs_two_completed_counts", countBasis: null, warnings: [] });
+      if (world.extraRow) (report.rows as unknown[]).push({ inventoryItemId: 3, name: world.extraRowName ?? "Lettuce", unit: "head", theoreticalUsage: "1.2000", actualUsage: null, variance: null, variancePercent: null, varianceUnavailableReason: "needs_two_completed_counts", countBasis: null, warnings: [] });
       return json(route, report);
     }
     if (pathname === "/api/integrations/square/usage") { world.legacyCalls += 1; return json(route, { error: "legacy usage not mocked" }, 500); }
@@ -198,4 +198,15 @@ test("1024px shows the column layout without horizontal overflow", async ({ page
   await page.goto("/app/inventory?view=usage", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("usage-row-3")).toContainText("Unavailable");
   await expectNoOverflow(page);
+});
+
+test("a long unbroken item name wraps inside its column", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const world = newWorld({ 7: "ok-square" }, { extraRow: true, extraRowName: "Organic_Mozzarella_Shredded_2kg" });
+  await install(page, world);
+  await page.goto("/app/inventory?view=usage", { waitUntil: "domcontentloaded" });
+  const row = page.getByTestId("usage-row-3");
+  const name = (await row.getByRole("heading").boundingBox())!;
+  const figure = (await row.locator("dl > div").first().boundingBox())!;
+  expect(name.x + name.width).toBeLessThanOrEqual(figure.x);
 });
