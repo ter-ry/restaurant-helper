@@ -2397,7 +2397,7 @@ test("Square reconciliation is automatic for daily close and keeps the completed
   await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
   await expect(page.getByText("Read only").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Sync sales" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save notes" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save notes" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Complete close" })).toHaveCount(0);
 
   await page.locator('button[aria-label="Switch to light theme"]').click();

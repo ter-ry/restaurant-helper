@@ -237,7 +237,7 @@ for (const viewport of VIEWPORTS) {
       expect(world.calls.filter((call) => call.path.endsWith("/finalize"))).toHaveLength(1);
       await expect(page.getByLabel("Counted cash")).toBeDisabled();
       await expect(page.getByPlaceholder(/Add context/)).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Save notes" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Save notes" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Complete close" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Download close CSV" })).toBeVisible();
       await expectNoOverflow(page);
@@ -388,9 +388,14 @@ for (const viewport of VIEWPORTS) {
         // The server names the loaded close "Queen St Cafe"; that name must win over the selection ("Dundas Bakery").
         await expect(toolbar.getByRole("heading", { name: "Queen St Cafe" })).toBeVisible();
         await expect(page.getByTestId("daily-close-stale")).toContainText("Queen St Cafe");
-        await expect(save).toBeDisabled();
-        if (status === "DRAFT") await expect(toolbar.getByRole("button", { name: "Complete close" })).toBeDisabled();
-        else await expect(correct).toHaveCount(0);
+        if (status === "DRAFT") {
+          await expect(save).toBeDisabled();
+          await expect(toolbar.getByRole("button", { name: "Complete close" })).toBeDisabled();
+        } else {
+          // A completed close has nothing to save, so no disabled button is offered.
+          await expect(save).toHaveCount(0);
+          await expect(correct).toHaveCount(0);
+        }
         expect(world.calls).toHaveLength(0);
         await expectNoOverflow(page);
 
