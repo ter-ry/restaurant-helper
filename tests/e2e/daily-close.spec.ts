@@ -363,3 +363,82 @@ for (const locations of [LOCATIONS, LONG_LOCATIONS]) {
     });
   });
 }
+
+// A failed location switch keeps the previous location's close on screen: nothing may act on it under the new name.
+for (const viewport of VIEWPORTS) {
+  test.describe(`Daily Close failed location switch at ${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    for (const status of ["DRAFT", "COMPLETED"] as const) {
+      test(`the previous location's ${status.toLowerCase()} close is named and cannot be changed`, async ({ page }) => {
+        const world: World = { ...newWorld(), locations: LONG_LOCATIONS, session: { id: 5, status, notes: "", countedCash: null, completedAt: status === "COMPLETED" ? "2026-11-16T03:00:00Z" : null } };
+        await installWorld(page, world);
+        let failing = true;
+        await page.route("**/api/pilot/daily-close?*locationId=8*", (route) => (failing ? json(route, { error: "Could not load that location." }, 500) : route.fallback()));
+        await openPage(page);
+        const toolbar = page.getByTestId("daily-close-toolbar");
+        const save = page.getByRole("button", { name: "Save notes" });
+        const correct = page.getByRole("button", { name: /Correct/ });
+        await expect(page.getByRole("heading", { name: status === "DRAFT" ? "Active daily close" : "Completed daily close" })).toBeVisible();
+        if (status === "COMPLETED") await expect(correct.first()).toBeVisible();
+
+        await toolbar.getByLabel("Workspace location").selectOption("8");
+        await expect(page.getByRole("alert")).toBeVisible();
+
+        // The server names the loaded close "Queen St Cafe"; that name must win over the selection ("Dundas Bakery").
+        await expect(toolbar.getByRole("heading", { name: "Queen St Cafe" })).toBeVisible();
+        await expect(page.getByTestId("daily-close-stale")).toContainText("Queen St Cafe");
+        await expect(save).toBeDisabled();
+        if (status === "DRAFT") await expect(toolbar.getByRole("button", { name: "Complete close" })).toBeDisabled();
+        else await expect(correct).toHaveCount(0);
+        expect(world.calls).toHaveLength(0);
+        await expectNoOverflow(page);
+
+        // Going back to the loaded location restores the actions.
+        failing = false;
+        await toolbar.getByLabel("Workspace location").selectOption("7");
+        await expect(page.getByTestId("daily-close-stale")).toHaveCount(0);
+        if (status === "DRAFT") await expect(toolbar.getByRole("button", { name: "Complete close" })).toBeEnabled();
+        else await expect(correct.first()).toBeVisible();
+      });
+    }
+  });
+}
+
+// A slow response for a selection the operator has already left must not replace what is on screen.
+for (const outcome of ["succeeds", "fails"] as const) {
+  test(`a superseded location load that ${outcome} is ignored, even with the completion dialog open`, async ({ page }) => {
+    const world: World = { ...newWorld(), locations: LONG_LOCATIONS, session: { id: 5, status: "DRAFT", notes: "", countedCash: null, completedAt: null } };
+    await installWorld(page, world);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/pilot/daily-close?*locationId=8*", async (route) => {
+      await held;
+      if (outcome === "fails") return json(route, { error: "Could not load that location." }, 500);
+      const other = closePayload(world);
+      return json(route, { ...other, location: { ...other.location, id: 8, name: "Dundas Bakery" }, session: { ...other.session, id: 9, locationId: 8 } });
+    });
+    await openPage(page);
+    const toolbar = page.getByTestId("daily-close-toolbar");
+    await expect(page.getByRole("heading", { name: "Active daily close" })).toBeVisible();
+
+    await toolbar.getByLabel("Workspace location").selectOption("8");
+    await toolbar.getByLabel("Workspace location").selectOption("7");
+    await toolbar.getByRole("button", { name: "Complete close" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Queen St Cafe");
+
+    const late = page.waitForResponse((response) => response.url().includes("locationId=8"));
+    release();
+    await late;
+    // Give React a chance to apply the late response if it were going to.
+    await page.waitForTimeout(250);
+    await expect(dialog).toContainText("Queen St Cafe");
+    await expect(page.getByTestId("daily-close-stale")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Confirm and complete" }).click();
+    await expect(page.getByRole("heading", { name: "Completed daily close" })).toBeVisible();
+    expect(world.calls.map((call) => call.path)).toEqual(["/api/pilot/daily-close/5", "/api/pilot/daily-close/5/finalize"]);
+  });
+}
