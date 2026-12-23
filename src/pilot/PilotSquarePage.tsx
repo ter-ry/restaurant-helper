@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, Send } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ExternalLink, RefreshCw, Send } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { Card } from "../components/Card";
 import { Badge } from "../components/Badge";
@@ -52,13 +52,6 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
       <span className="min-w-0 break-words text-sm text-ink sm:max-w-56 sm:text-right">{value}</span>
     </div>
   );
-}
-
-function squareSectionLinkClasses(active: boolean) {
-  return [
-    "inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border px-4 py-2 text-sm font-semibold transition",
-    active ? "border-ink bg-ink text-white shadow-soft" : "border-line bg-white text-ink hover:bg-slate-50",
-  ].join(" ");
 }
 
 export function squareConnectionDetail(connectionReady: boolean, isDemo: boolean) {
@@ -427,14 +420,14 @@ export function PilotSquarePage() {
           </div>
         ))}
       </div>
-<div className="flex flex-wrap gap-2">
-        <Link aria-current="page" className={squareSectionLinkClasses(true)} to="/app/square">
-          Integration
-        </Link>
-        <Link className={squareSectionLinkClasses(false)} to="/app/square-usage">
-          Usage & Variance
-        </Link>
-      </div>
+{/* Not a tab: the report lives in the Inventory workspace (#439). */}
+      <Link
+        className="inline-flex min-h-11 items-center gap-2 self-start text-sm font-semibold text-ink underline underline-offset-4"
+        to="/app/inventory?view=usage"
+      >
+        View usage &amp; variance in Inventory
+        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+      </Link>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
         <div className="space-y-4">

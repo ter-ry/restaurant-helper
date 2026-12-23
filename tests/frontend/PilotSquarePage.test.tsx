@@ -277,7 +277,7 @@ describe("PilotSquarePage", () => {
     expect(screen.getByRole("button", { name: "Connect Square" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Reconcile Square data" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh locations" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Usage & Variance" })).toHaveAttribute("href", "/app/square-usage");
+    expect(screen.getByRole("link", { name: "View usage & variance in Inventory" })).toHaveAttribute("href", "/app/inventory?view=usage");
     expect(screen.getByText("Location mapping")).toBeVisible();
     expect(screen.getByText("Menu mapping")).toBeVisible();
     expect(screen.getByText("disconnected")).toBeVisible();
@@ -379,7 +379,7 @@ describe("PilotSquarePage", () => {
     expect(screen.getAllByRole("button", { name: "Save mapping" })[1]).toBeEnabled();
     expect(screen.getAllByRole("combobox")[0]).toBeEnabled();
     expect(screen.getAllByRole("combobox")[1]).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Usage & Variance" })).toHaveAttribute("href", "/app/square-usage");
+    expect(screen.getByRole("link", { name: "View usage & variance in Inventory" })).toHaveAttribute("href", "/app/inventory?view=usage");
     expect(screen.getByText("Main Bar")).toBeVisible();
     expect(screen.getByText("Classic Milk Tea")).toBeVisible();
     expect(screen.getByText("Test Burger · Regular")).toBeVisible();
