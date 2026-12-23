@@ -31,7 +31,7 @@ export function PilotInventoryHubPage() {
           { id: "usage", label: "Usage & Variance" },
         ]}
       />
-      <div className="mt-5">
+      <div className={view === "usage" ? "mt-2" : "mt-5"}>
         {view === "counts" ? (
           <PilotModuleGate moduleKey="STOCK_COUNTS" moduleName="Stock Counts"><PilotStockCountsPage /></PilotModuleGate>
         ) : view === "reorder" ? (
