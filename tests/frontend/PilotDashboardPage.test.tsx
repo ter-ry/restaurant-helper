@@ -6,6 +6,11 @@ import { PilotDashboardPage } from "../../src/pilot/PilotDashboardPage";
 
 const pilotApiMocks = vi.hoisted(() => ({
   fetchPilotDashboard: vi.fn(),
+  fetchPilotPosLocationStatus: vi.fn(),
+}));
+
+vi.mock("../../src/pilot/PilotSessionProvider", () => ({
+  usePilotSession: () => ({ currentLocation: { id: 4, name: "Queen St Cafe" } }),
 }));
 
 vi.mock("../../src/pilot/pilotApi", async (importOriginal) => {
@@ -13,12 +18,14 @@ vi.mock("../../src/pilot/pilotApi", async (importOriginal) => {
   return {
     ...actual,
     fetchPilotDashboard: pilotApiMocks.fetchPilotDashboard,
+    fetchPilotPosLocationStatus: pilotApiMocks.fetchPilotPosLocationStatus,
   };
 });
 
 describe("PilotDashboardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pilotApiMocks.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 4, activeProviders: ["square"], status: "square", canManage: true });
     pilotApiMocks.fetchPilotDashboard.mockResolvedValue({
       insights: { today: { totalCollected: 181.8, orderCount: 8 }, estimatedFoodCost: { estimatedFoodCostPercent: 12.3, costCoveragePercent: 100 } },
       summary: {
@@ -203,5 +210,25 @@ describe("PilotDashboardPage", () => {
     expect(pilotApiMocks.fetchPilotDashboard).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Needs attention")).toBeVisible();
     expect(screen.getByText("$9,000.00")).toBeVisible();
+  });
+
+  const posTile = () => screen.getByText("POS").closest("a") as HTMLElement;
+
+  it("does not show a POS answer for another location as this location's provider", async () => {
+    pilotApiMocks.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 99, activeProviders: ["clover"], status: "clover", canManage: true });
+    pilotApiMocks.fetchPilotDashboard.mockResolvedValue({ summary: {}, recentMovements: [], recentPriceChanges: [], workflow: {} });
+    render(<MemoryRouter><PilotDashboardPage /></MemoryRouter>);
+    await waitFor(() => expect(posTile()).toHaveTextContent("Unavailable"));
+    expect(posTile()).toHaveAttribute("href", "/app/pos");
+  });
+
+  it("re-reads the POS status on Refresh", async () => {
+    render(<MemoryRouter><PilotDashboardPage /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Today" });
+    pilotApiMocks.fetchPilotPosLocationStatus.mockResolvedValue({ locationId: 4, activeProviders: ["clover"], status: "clover", canManage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh dashboard" }));
+    await waitFor(() => expect(posTile()).toHaveTextContent("Clover"));
+    expect(pilotApiMocks.fetchPilotPosLocationStatus).toHaveBeenCalledTimes(2);
+    expect(pilotApiMocks.fetchPilotPosLocationStatus).toHaveBeenLastCalledWith(4);
   });
 });
