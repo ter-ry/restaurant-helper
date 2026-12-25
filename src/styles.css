@@ -1842,6 +1842,18 @@ textarea.input {
 .pilot-theme .pilot-inventory-table-surface > div.mt-3 {
   margin-top: 0.5rem !important;
 }
+/* Daily Close viewport-first workspace (#431): from xl the page fills the main area and its two panels
+   scroll, instead of the document. Very short windows fall back to scrolling the main area. */
+@media (min-width: 1280px) {
+  .pilot-main:has(> .pilot-daily-close-page) { display: flex; flex-direction: column; }
+  .pilot-main:has(> .pilot-daily-close-page) > * { flex-shrink: 0; }
+  .pilot-main > .pilot-daily-close-page { flex: 1 1 0; min-height: 30rem; }
+  .pilot-theme .pilot-main > .pilot-daily-close-page { gap: 0.75rem; }
+}
+.pilot-theme .daily-close-secondary-action {
+  background: var(--pilot-surface-muted) !important;
+  border-color: var(--pilot-line-strong) !important;
+}
 .pilot-theme .pilot-daily-close-page .pilot-page-header,
 .pilot-theme .pilot-daily-close-page > .workspace-card {
   box-shadow: none !important;
