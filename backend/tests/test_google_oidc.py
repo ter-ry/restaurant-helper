@@ -4,6 +4,7 @@ import base64
 import json
 from datetime import datetime, timezone
 
+import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
@@ -118,7 +119,7 @@ def test_google_callback_redirects_to_frontend_completion_page(app, client, monk
         session["google_oidc_state"] = "state"
         session["google_oidc_nonce"] = "nonce"
         session["google_oidc_purpose"] = "login"
-        session["google_oidc_expires_at"] = "2026-08-06T12:00:00+00:00"
+        session["google_oidc_expires_at"] = "2999-01-01T00:00:00+00:00"
 
     monkeypatch.setattr(auth_routes, "exchange_google_code", lambda code: type("Token", (), {"id_token": "stub-id-token"})())
     monkeypatch.setattr(
@@ -140,3 +141,133 @@ def test_google_callback_redirects_to_frontend_completion_page(app, client, monk
 
     assert response.status_code == 303
     assert response.headers["Location"] == "https://staging.flowtally.ca/auth/google/complete?status=success"
+
+
+FRONTEND = "https://staging.flowtally.ca"
+
+
+def _enable_google(app):
+    app.config.update(
+        {
+            "GOOGLE_OIDC_ENABLED": True,
+            "GOOGLE_CLIENT_ID": "client-id",
+            "GOOGLE_CLIENT_SECRET": "client-secret",
+            "GOOGLE_REDIRECT_URI": "https://example.com/api/auth/google/callback",
+            "FLOWTALLY_FRONTEND_ORIGIN": FRONTEND,
+        }
+    )
+
+
+def _pending_sign_in(client, *, expires_at="2999-01-01T00:00:00+00:00"):
+    with client.session_transaction() as session:
+        session["google_oidc_state"] = "state"
+        session["google_oidc_nonce"] = "nonce"
+        session["google_oidc_purpose"] = "login"
+        session["google_oidc_expires_at"] = expires_at
+
+
+def _no_exchange(code):
+    raise AssertionError("the code must not be exchanged")
+
+
+def _assert_back_to_login(client, response, code):
+    assert response.status_code == 303
+    assert response.headers["Location"] == f"{FRONTEND}/app/login?googleError={code}"
+    assert client.get("/api/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "query,code",
+    [
+        ("error=access_denied&state=state", "cancelled"),
+        ("error=server_error&error_description=provider+detail&state=state", "failed"),
+        ("state=state", "failed"),
+    ],
+)
+def test_google_callback_returns_to_login_after_cancel_or_provider_error(app, client, monkeypatch, query, code):
+    _enable_google(app)
+    _pending_sign_in(client)
+    monkeypatch.setattr(auth_routes, "exchange_google_code", _no_exchange)
+
+    response = client.get(f"/api/auth/google/callback?{query}")
+
+    _assert_back_to_login(client, response, code)
+    with client.session_transaction() as session:
+        assert "google_oidc_state" not in session
+
+
+@pytest.mark.parametrize("query", ["error=access_denied", "error=access_denied&state=forged"])
+def test_google_callback_unverified_error_keeps_the_pending_sign_in(app, client, query):
+    _enable_google(app)
+    _pending_sign_in(client)
+
+    response = client.get(f"/api/auth/google/callback?{query}")
+
+    _assert_back_to_login(client, response, "expired")
+    with client.session_transaction() as session:
+        assert session["google_oidc_state"] == "state"
+
+
+@pytest.mark.parametrize(
+    "query,expires_at",
+    [
+        ("state=forged&code=test-code", "2999-01-01T00:00:00+00:00"),
+        ("code=test-code", "2999-01-01T00:00:00+00:00"),
+        ("state=state&code=test-code", "2000-01-01T00:00:00+00:00"),
+        ("state=state&code=test-code", "not-a-date"),
+    ],
+)
+def test_google_callback_rejects_invalid_or_expired_state(app, client, monkeypatch, query, expires_at):
+    _enable_google(app)
+    _pending_sign_in(client, expires_at=expires_at)
+    monkeypatch.setattr(auth_routes, "exchange_google_code", _no_exchange)
+
+    response = client.get(f"/api/auth/google/callback?{query}")
+
+    _assert_back_to_login(client, response, "expired")
+
+
+@pytest.mark.parametrize("failure", [google_oidc.GoogleOIDCError("secret provider detail"), ValueError("secret")])
+def test_google_callback_server_failure_does_not_leak_details(app, client, monkeypatch, failure):
+    _enable_google(app)
+    _pending_sign_in(client)
+
+    def fail(code):
+        raise failure
+
+    monkeypatch.setattr(auth_routes, "exchange_google_code", fail)
+
+    response = client.get("/api/auth/google/callback?state=state&code=test-code")
+
+    _assert_back_to_login(client, response, "failed")
+    assert "secret" not in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(
+    "query,expires_at",
+    [
+        ("state=state&code=test-code", "2000-01-01T00:00:00+00:00"),
+        ("state=forged&code=test-code", "2999-01-01T00:00:00+00:00"),
+        ("error=access_denied&state=forged", "2999-01-01T00:00:00+00:00"),
+        ("error=access_denied&state=state", "2999-01-01T00:00:00+00:00"),
+    ],
+)
+def test_google_callback_keeps_the_message_for_a_signed_in_user(app, client, monkeypatch, query, expires_at):
+    _enable_google(app)
+    token = client.get("/api/auth/csrf").get_json()["csrfToken"]
+    signed_in = client.post(
+        "/api/auth/login",
+        json={"email": "owner@flowtally.local", "password": "PilotOwner123!"},
+        headers={"X-CSRFToken": token},
+    )
+    assert signed_in.status_code == 200
+    _pending_sign_in(client, expires_at=expires_at)
+    with client.session_transaction() as session:
+        session["google_oidc_purpose"] = "link"
+    monkeypatch.setattr(auth_routes, "exchange_google_code", _no_exchange)
+
+    response = client.get(f"/api/auth/google/callback?{query}")
+
+    # The login page would bounce a signed-in user straight into the app.
+    assert response.status_code == 303
+    assert response.headers["Location"].startswith(f"{FRONTEND}/auth/google/complete?status=error&message=")
