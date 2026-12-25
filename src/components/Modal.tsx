@@ -22,6 +22,8 @@ export function Modal({ title, children, onClose, labelledBy, size = "large" }: 
       const focusable = dialog ? Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((element) => !element.hasAttribute("hidden")) : [];
       if (!focusable.length) return;
       const first = focusable[0]; const last = focusable[focusable.length - 1];
+      // A control that becomes disabled while focused drops focus to the page; bring it back into the dialog.
+      if (!dialog?.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); return; }
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
