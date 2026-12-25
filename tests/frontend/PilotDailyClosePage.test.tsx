@@ -1006,7 +1006,7 @@ describe("PilotDailyClosePage", () => {
   describe("completed close CSV download (frozen snapshot)", () => {
     const frozen = {
       healthStatus: "Ready with warnings",
-      sales: { grossSales: 1000, discounts: 50, tax: 123.5, tips: 80, refunds: 40, netSales: 910, orders: 42, cancelledOrders: 2 },
+      sales: { grossSales: 1000, discounts: 50, tax: 123.5, tips: 80, refunds: 40, netSales: 910, orders: 42, cancelledOrders: 2, salesStatus: "available" },
       cashReconciliation: { status: "available", mode: "drawer_shift", expectedCash: 500, countedCash: 490, overShort: -10, varianceStatus: "available", providerClosedCash: 495, closedCash: 495, providerCountDifference: -5, unreconciledShiftCount: 0 },
       usage: { totals: {}, ingredientUsage: [] },
       reconciliation: {},
@@ -1045,7 +1045,7 @@ describe("PilotDailyClosePage", () => {
       }
     }
 
-    const HEADER = "businessDate,location,status,completedAt,grossSales,discounts,tax,tips,refunds,netSales,orders,cancelledOrders,expectedCash,countedCash,cashVariance,cashVarianceStatus,cashVarianceUnavailableReason,squareClosedDrawerCash,squareCountDifference,observedExpectedCashUnverified,notes";
+    const HEADER = "businessDate,location,status,completedAt,salesStatus,salesStatusReason,grossSales,discounts,tax,tips,refunds,netSales,orders,cancelledOrders,expectedCash,countedCash,cashVariance,cashVarianceStatus,cashVarianceUnavailableReason,squareClosedDrawerCash,squareCountDifference,observedExpectedCashUnverified,notes";
 
     it("downloads the exact frozen figures, ignoring later live POS data on the same response", async () => {
       const live = { ...frozen, sales: { ...frozen.sales, netSales: 1234, orders: 99, refunds: 0 }, cashReconciliation: { ...frozen.cashReconciliation, expectedCash: 999, overShort: -509 } };
@@ -1058,7 +1058,7 @@ describe("PilotDailyClosePage", () => {
       expect(result.type).toContain("text/csv");
       expect(result.text).toBe([
         HEADER,
-        '2026-08-30,Line Kitchen,COMPLETED,2026-08-31T02:00:00+00:00,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,500.00,490.00,-10.00,available,,495.00,-5.00,,"Short by $10, rechecked"',
+        '2026-08-30,Line Kitchen,COMPLETED,2026-08-31T02:00:00+00:00,available,,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,500.00,490.00,-10.00,available,,495.00,-5.00,,"Short by $10, rechecked"',
       ].join("\n"));
     });
 
@@ -1073,7 +1073,7 @@ describe("PilotDailyClosePage", () => {
       const button = await screen.findByRole("button", { name: "Download close CSV" });
       const result = await captureDownload(() => fireEvent.click(button));
       expect(result.text?.split("\n")[1]).toBe(
-        '2026-08-30,Line Kitchen,COMPLETED,2026-08-31T02:00:00+00:00,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,,480.00,,unavailable,A Square cash drawer is still open.,,,500.00,"Short by $10, rechecked"',
+        '2026-08-30,Line Kitchen,COMPLETED,2026-08-31T02:00:00+00:00,available,,1000.00,50.00,123.50,80.00,40.00,910.00,42,2,,480.00,,unavailable,A Square cash drawer is still open.,,,500.00,"Short by $10, rechecked"',
       );
     });
 
