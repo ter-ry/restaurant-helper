@@ -15,7 +15,7 @@ const VIEWPORTS = [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { 
 const json = (route: Route, payload: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(payload) });
 
 type Mode = "ok-square" | "ok-clover" | "unconnected" | "conflict" | "forbidden" | "fail-once" | "undeployed";
-type World = { modes: Record<number, Mode>; role: string; modules: string[]; calls: { locationId: number; startDate: string; endDate: string }[]; legacyCalls: number; failing: boolean; delayLocation?: number; mutations: string[] };
+type World = { modes: Record<number, Mode>; role: string; modules: string[]; calls: { locationId: number; startDate: string; endDate: string }[]; legacyCalls: number; failing: boolean; delayLocation?: number; mutations: string[]; extraRow?: boolean; extraRowName?: string };
 
 const mode0 = (modes: Record<number, Mode>) => Object.values(modes).includes("fail-once");
 const newWorld = (modes: Record<number, Mode>, extra: Partial<World> = {}): World => ({ modes, role: "owner", modules: ["INVENTORY", "MENU_COSTING", "SQUARE_INTEGRATION"], calls: [], legacyCalls: 0, failing: mode0(modes), mutations: [], ...extra });
@@ -59,7 +59,9 @@ async function install(page: Page, world: World) {
       if (mode === "undeployed") return json(route, { error: "Not found" }, 404);
       if (mode === "forbidden") return json(route, { error: "You do not have permission." }, 403);
       if (mode === "fail-once" && world.failing) return json(route, { error: "Usage service is temporarily down." }, 503);
-      return json(route, reportFor(mode === "fail-once" ? "ok-square" : mode, locationId, startDate, endDate));
+      const report = reportFor(mode === "fail-once" ? "ok-square" : mode, locationId, startDate, endDate);
+      if (world.extraRow) (report.rows as unknown[]).push({ inventoryItemId: 3, name: world.extraRowName ?? "Lettuce", unit: "head", theoreticalUsage: "1.2000", actualUsage: null, variance: null, variancePercent: null, varianceUnavailableReason: "needs_two_completed_counts", countBasis: null, warnings: [] });
+      return json(route, report);
     }
     if (pathname === "/api/integrations/square/usage") { world.legacyCalls += 1; return json(route, { error: "legacy usage not mocked" }, 500); }
     return json(route, { error: `Unmocked ${method} ${pathname}` }, 404);
@@ -165,3 +167,46 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+// Viewport-first desktop standard (#431, owner Showcase feedback 2026-12-23): a typical three-item report needs no scrolling.
+for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+  test.describe(`Usage & Variance compact report at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("filters, coverage, totals and every item fit without scrolling", async ({ page }) => {
+      await install(page, newWorld({ 7: "ok-square", 9: "ok-clover" }, { extraRow: true }));
+      await page.goto("/app/inventory?view=usage", { waitUntil: "domcontentloaded" });
+      for (const id of [1, 2, 3]) await expect(page.getByTestId(`usage-row-${id}`)).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".pilot-usage-layout").getByLabel("Location")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText(/30 of 40 sold units are included/)).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("usage-total-kg")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("heading", { level: 1, name: "Usage & Variance" })).toHaveCount(1);
+      const scroll = await page.evaluate(() => {
+        const main = document.querySelector(".pilot-main")!;
+        return { page: document.documentElement.scrollHeight - window.innerHeight, main: main.scrollHeight - main.clientHeight };
+      });
+      expect(scroll.page).toBeLessThanOrEqual(0);
+      expect(scroll.main, "workspace scroll overflow in px").toBeLessThanOrEqual(0);
+      await expectNoOverflow(page);
+    });
+  });
+}
+
+test("1024px shows the column layout without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await install(page, newWorld({ 7: "ok-square" }, { extraRow: true }));
+  await page.goto("/app/inventory?view=usage", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("usage-row-3")).toContainText("Unavailable");
+  await expectNoOverflow(page);
+});
+
+test("a long unbroken item name wraps inside its column", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const world = newWorld({ 7: "ok-square" }, { extraRow: true, extraRowName: "Organic_Mozzarella_Shredded_2kg" });
+  await install(page, world);
+  await page.goto("/app/inventory?view=usage", { waitUntil: "domcontentloaded" });
+  const row = page.getByTestId("usage-row-3");
+  const name = (await row.getByRole("heading").boundingBox())!;
+  const figure = (await row.locator("dl > div").first().boundingBox())!;
+  expect(name.x + name.width).toBeLessThanOrEqual(figure.x);
+});

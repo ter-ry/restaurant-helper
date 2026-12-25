@@ -184,4 +184,21 @@ describe("PilotUsageVariancePage", () => {
     fireEvent.change(screen.getByLabelText("Location"), { target: { value: "7" } });
     expect(await screen.findByTestId("usage-provider")).toBeInTheDocument();
   });
+
+  it("says which period the figures belong to while the date fields hold unapplied dates", async () => {
+    renderPage();
+    await screen.findByTestId("usage-provider");
+    expect(screen.queryByTestId("usage-dates-pending")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-20" } });
+    expect(screen.getByTestId("usage-dates-pending")).toHaveTextContent("Showing 2026-12-09 to 2026-12-15");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-12-09" } });
+    expect(screen.queryByTestId("usage-dates-pending")).not.toBeInTheDocument();
+  });
+
+  it("keeps item warnings visible in the compact rows", async () => {
+    const base = report();
+    api.fetchPilotUsageVariance.mockResolvedValue(report({ rows: [{ ...base.rows[0], warnings: ["Count includes an open case."] }] }));
+    renderPage();
+    expect(await screen.findByText("Count includes an open case.")).toBeInTheDocument();
+  });
 });

@@ -288,6 +288,22 @@ textarea.input {
   margin-bottom: 0.75rem;
 }
 
+/* Provider-neutral Usage & Variance sits under the Inventory tabs: the top bar and the tab already name the page,
+   so its heading block stays for assistive technology only and the report gets the viewport (#431). */
+.pilot-usage-shell.pilot-usage-compact > div {
+  padding: 0;
+}
+
+.pilot-usage-shell.pilot-usage-compact > div > .mb-6 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .pilot-theme-dark {
   --pilot-bg: #09090b;
   --pilot-surface: #111113;
