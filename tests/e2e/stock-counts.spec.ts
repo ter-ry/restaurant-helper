@@ -492,3 +492,30 @@ test.describe("Stock Counts workspace at 1280x720 with every warning showing", (
     await expectNoOverflow(page);
   });
 });
+
+test.describe("Stock Counts keyboard entry at 1280x720", () => {
+  test.use({ viewport: DESKTOPS[0] });
+
+  // The sticky column names and footer must never sit over the field being typed into.
+  test("a field reached with Tab or Shift+Tab is never covered", async ({ page }) => {
+    const world = longWorld("Draft");
+    world.sessions[0].lines[0].moved = true;
+    await installWorld(page, world);
+    await openCounts(page);
+    await page.getByRole("button", { name: "View details" }).click();
+    const focusedIsUncovered = () =>
+      page.evaluate(() => {
+        const field = document.activeElement!;
+        const box = field.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === field;
+      });
+    await page.getByLabel("Counted quantity for Count item 1", { exact: true }).focus();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let step = 0; step < 16; step += 1) {
+        await page.keyboard.press(key);
+        const label = await page.evaluate(() => document.activeElement?.parentElement?.querySelector("label")?.textContent ?? null);
+        if (label) expect(await focusedIsUncovered(), `${key} to ${label}`).toBe(true);
+      }
+    }
+  });
+});
