@@ -628,7 +628,12 @@ textarea.input {
   .count-footer > label:first-child { order: -2; }
   .count-footer:has(> label ~ label) > div:not(.count-applied) > p { display: none; }
   .count-footer:has(.count-applied) > div:not(.count-applied) > p { display: none; }
-  .count-footer > div.count-applied { flex: 0 0 auto; margin-top: 0; padding-block: 0.125rem; }
+  /* A completed count keeps one footer row whatever the font width: the read-only note gives up space. */
+  .count-footer:has(.count-applied) { flex-wrap: nowrap; }
+  .count-footer:has(.count-applied) > label:first-child { flex: 1 1 8rem; min-width: 0; }
+  /* The confirmation is disabled once applied, so it does not take footer space. */
+  .count-footer:has(.count-applied) > label ~ label { display: none; }
+  .count-footer > div.count-applied { flex: 0 1 auto; min-width: 0; margin-top: 0; padding-block: 0.125rem; }
   .count-footer > .count-applied p { max-width: 17rem; margin-top: 0; font-size: 0.75rem; line-height: 1rem; }
 }
 
