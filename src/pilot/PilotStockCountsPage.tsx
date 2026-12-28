@@ -648,6 +648,14 @@ export function PilotStockCountsPage() {
                 <input className="input h-9 min-w-0 flex-1" placeholder="Optional count note" value={draft.notes} onChange={(event) => setDraft((current) => (current ? { ...current, notes: event.target.value } : current))} disabled={draft.status === "Completed"} />
               </label>
 
+              {/* Concurrency review remains adjacent to the actions without competing with the count sheet. */}
+              {draft.hasMovementSinceStart ? (
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <input checked={confirmConcurrency} disabled={draft.status === "Completed"} type="checkbox" onChange={(event) => setConfirmConcurrency(event.target.checked)} />
+                  I reviewed the later inventory activity and want to reconcile this count against the current ledger.
+                </label>
+              ) : null}
+
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-xs text-muted">Counted quantities become inventory adjustments only when applied.</p>
                 <div className="flex flex-wrap gap-2">
@@ -659,14 +667,6 @@ export function PilotStockCountsPage() {
                   </Button>
                 </div>
               </div>
-
-              {/* Concurrency review remains adjacent to the actions without competing with the count sheet. */}
-              {draft.hasMovementSinceStart ? (
-                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
-                  <input checked={confirmConcurrency} disabled={draft.status === "Completed"} type="checkbox" onChange={(event) => setConfirmConcurrency(event.target.checked)} />
-                  I reviewed the later inventory activity and want to reconcile this count against the current ledger.
-                </label>
-              ) : null}
 
               {draft.status === "Completed" ? (
                 <div className="count-applied mt-3 rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-2 text-white shadow-soft">

@@ -624,8 +624,7 @@ textarea.input {
   .pilot-theme .pilot-stock-counts-page .workspace-card button[type="button"]:not(th button):not(.count-sessions button) { min-height: 2.25rem; padding-block: 0.25rem; }
   .pilot-theme .pilot-stock-counts-page .workspace-card input.input { min-height: 2.25rem; height: 2.25rem; padding-block: 0.25rem; }
   .pilot-theme .pilot-stock-counts-page .count-header h1 { font-size: 1.125rem; }
-  .count-footer > label ~ label { flex: 1 1 16rem; order: -1; margin-top: 0; }
-  .count-footer > label:first-child { order: -2; }
+  .count-footer > label ~ label { flex: 1 1 16rem; margin-top: 0; }
   .count-footer:has(> label ~ label) > div:not(.count-applied) > p { display: none; }
   .count-footer:has(.count-applied) > div:not(.count-applied) > p { display: none; }
   /* A completed count keeps one footer row whatever the font width: the read-only note gives up space. */
@@ -640,6 +639,11 @@ textarea.input {
 /* Bulk edit viewport-first workspace (#431): from xl the item list and the change form sit side by side and each
    scrolls on its own. Below xl the wrappers disappear, so the page keeps one column and its sticky action bar. */
 .bulk-messages, .bulk-items, .bulk-changes, .bulk-changes-scroll { display: contents; }
+
+/* The idle live region stays mounted but must not add a second column gap. */
+@media (max-width: 1279.98px) {
+  .bulk-messages > [role="status"]:empty { margin-top: -1rem; }
+}
 
 @media (min-width: 1280px) {
   .pilot-main:has(.bulk-edit) { display: flex; flex-direction: column; }

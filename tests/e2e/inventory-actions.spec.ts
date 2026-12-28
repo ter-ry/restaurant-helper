@@ -204,6 +204,10 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/app/inventory?view=bulk", { waitUntil: "domcontentloaded" });
 
       await expect(page.getByRole("heading", { name: "Bulk edit items" })).toBeVisible();
+      // The idle status region adds no blank row: one 1rem gap between the intro and the search field.
+      const intro = await page.getByText("Select items, choose what to change").boundingBox();
+      const search = await page.getByText("Search items").boundingBox();
+      expect(search!.y - (intro!.y + intro!.height)).toBeLessThanOrEqual(20);
       await page.getByLabel("Select Whole Milk").check();
       await page.getByLabel("Select Oat Milk").check();
       await expect(page.getByTestId("selected-count")).toHaveText("2 selected");

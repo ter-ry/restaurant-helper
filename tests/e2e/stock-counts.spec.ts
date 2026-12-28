@@ -519,3 +519,24 @@ test.describe("Stock Counts keyboard entry at 1280x720", () => {
     }
   });
 });
+
+test.describe("Stock Counts footer focus order", () => {
+  for (const viewport of [{ width: 390, height: 844 }, DESKTOPS[0]]) {
+    test(`Tab goes from the note to the confirmation before the actions at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const world = longWorld("Draft");
+      world.sessions[0].lines.forEach((line) => {
+        line.counted = 9;
+      });
+      world.sessions[0].lines[0].moved = true;
+      await installWorld(page, world);
+      await openCounts(page);
+      await page.getByRole("button", { name: "View details" }).click();
+      await page.getByPlaceholder("Optional count note").focus();
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel(/reviewed the later inventory activity/i)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeFocused();
+    });
+  }
+});
