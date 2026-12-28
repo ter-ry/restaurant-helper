@@ -637,6 +637,29 @@ textarea.input {
   .count-footer > .count-applied p { max-width: 17rem; margin-top: 0; font-size: 0.75rem; line-height: 1rem; }
 }
 
+/* Bulk edit viewport-first workspace (#431): from xl the item list and the change form sit side by side and each
+   scrolls on its own. Below xl the wrappers disappear, so the page keeps one column and its sticky action bar. */
+.bulk-messages, .bulk-items, .bulk-changes, .bulk-changes-scroll { display: contents; }
+
+@media (min-width: 1280px) {
+  .pilot-main:has(.bulk-edit) { display: flex; flex-direction: column; }
+  .pilot-main:has(.bulk-edit) > * { flex-shrink: 0; }
+  .pilot-main > .workspace-page:has(.bulk-edit) { display: flex; flex: 1 1 0; flex-direction: column; gap: 0.5rem; min-height: 31rem; }
+  .pilot-main > .workspace-page > div:has(> .bulk-edit) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; margin-top: 0; }
+  .bulk-edit { display: grid; flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 0.5rem 1rem; }
+  .bulk-head, .bulk-messages { grid-column: 1 / -1; }
+  .bulk-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1rem; }
+  .bulk-messages { display: block; }
+  .bulk-messages > [role="alert"] { margin-top: 0.25rem; }
+  .bulk-item-errors { max-height: 5rem; overflow: auto; }
+  .bulk-items, .bulk-changes { display: flex; flex-direction: column; min-height: 0; gap: 0.5rem; }
+  .bulk-items > .bulk-list { flex: 1 1 0; min-height: 0; max-height: none; }
+  .bulk-changes-scroll { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; gap: 0.5rem; overflow-y: auto; }
+  .bulk-changes-scroll > * { flex-shrink: 0; }
+  .bulk-review-list { max-height: none; overflow: visible; }
+  .bulk-actions { position: static; flex-shrink: 0; }
+}
+
 .pilot-theme-dark .pilot-stock-counts-page .workspace-table-wrap {
   overflow: auto;
 }

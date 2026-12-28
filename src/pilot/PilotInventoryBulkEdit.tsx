@@ -170,12 +170,13 @@ export function PilotInventoryBulkEdit() {
   const summaryParts = describeChanges(previewChanges, supplierName);
 
   return (
-    <section aria-labelledby="bulk-edit-title" className="bulk-edit space-y-4">
-      <div>
+    <section aria-labelledby="bulk-edit-title" className="bulk-edit flex flex-col gap-4">
+      <div className="bulk-head">
         <h2 id="bulk-edit-title" className="text-lg font-semibold text-ink">Bulk edit items</h2>
         <p className="text-sm text-muted">Select items, choose what to change, review, then apply. Stock quantities and costs are never changed here.</p>
       </div>
 
+      <div className="bulk-messages">
       <div aria-live="polite" role="status" className="space-y-2">
         {success ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{success}</p> : null}
         {phase === "applying" ? <p className="text-sm text-muted">Applying changes to {selectedIds.length} items…</p> : null}
@@ -185,14 +186,16 @@ export function PilotInventoryBulkEdit() {
         <div ref={errorBox} role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <p className="font-semibold">{error}</p>
           {itemErrors.length ? (
-            <ul className="mt-1 list-disc pl-5">
+            <ul className="bulk-item-errors mt-1 list-disc pl-5">
               {itemErrors.map((entry) => <li key={entry.itemId}><strong>{itemName(entry.itemId)}:</strong> {entry.message}</li>)}
             </ul>
           ) : null}
           {stale ? <Button className="mt-2" variant="secondary" type="button" onClick={() => void refresh()}>Refresh list</Button> : null}
         </div>
       ) : null}
+      </div>
 
+      <div className="bulk-items">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <label className="flex-1 text-sm font-medium text-ink">Search items
           <input className="input mt-1" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, category or supplier" />
@@ -215,7 +218,7 @@ export function PilotInventoryBulkEdit() {
         {selectedIds.length >= BULK_EDIT_MAX_ITEMS ? <span className="text-xs text-muted">Limit of {BULK_EDIT_MAX_ITEMS} items per edit.</span> : null}
       </div>
 
-      <ul className="max-h-[22rem] divide-y divide-line overflow-auto rounded-2xl border border-line" aria-label="Inventory items" tabIndex={0}>
+      <ul className="bulk-list max-h-[22rem] divide-y divide-line overflow-auto rounded-2xl border border-line" aria-label="Inventory items" tabIndex={0}>
         {visible.length === 0 ? <li className="p-4 text-sm text-muted">No items match.</li> : null}
         {visible.map((item) => (
           <li key={item.id}>
@@ -231,7 +234,10 @@ export function PilotInventoryBulkEdit() {
           </li>
         ))}
       </ul>
+      </div>
 
+      <div className="bulk-changes">
+      <div className="bulk-changes-scroll">
       <fieldset className="space-y-3 rounded-2xl border border-line p-3" disabled={busy}>
         <legend className="px-1 text-sm font-semibold text-ink">What to change for the selected items</legend>
         {fieldErrors.form ? <p role="alert" className="text-sm text-red-700">{fieldErrors.form}</p> : null}
@@ -269,7 +275,7 @@ export function PilotInventoryBulkEdit() {
           <h3 id="bulk-review-title" ref={reviewHeading} tabIndex={-1} className="text-sm font-semibold text-ink">
             Review: {review.summary.changed} will change{review.summary.unchanged ? `, ${review.summary.unchanged} already match` : ""}
           </h3>
-          <ul className="max-h-64 divide-y divide-line overflow-auto text-sm">
+          <ul className="bulk-review-list max-h-64 divide-y divide-line overflow-auto text-sm">
             {review.items.map((entry) => (
               <li key={entry.id} className="py-1.5">
                 <span className="font-medium text-ink">{entry.name}</span>
@@ -288,8 +294,9 @@ export function PilotInventoryBulkEdit() {
           </ul>
         </section>
       ) : null}
+      </div>
 
-      <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-2 border-t border-line bg-white/95 px-1 py-2 backdrop-blur">
+      <div className="bulk-actions sticky bottom-0 -mx-1 flex flex-wrap items-center gap-2 border-t border-line bg-white/95 px-1 py-2 backdrop-blur">
         {phase === "review" && review ? (
           <>
             <Button type="button" disabled={busy || demoReadOnly || review.summary.changed === 0} onClick={() => void run(false)}>
@@ -303,6 +310,7 @@ export function PilotInventoryBulkEdit() {
           </Button>
         )}
         {summaryParts.length ? <span className="text-xs text-muted">Set {summaryParts.join(", ")}</span> : null}
+      </div>
       </div>
     </section>
   );
