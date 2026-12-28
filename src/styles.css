@@ -571,6 +571,67 @@ textarea.input {
   background: var(--pilot-surface) !important;
 }
 
+/* Stock Counts viewport-first workspace (#431): from xl the page fills the main area, the count sheet
+   scrolls and the note and actions stay in view. Very short windows fall back to scrolling the main area. */
+@media (min-width: 1280px) {
+  .pilot-main:has(.pilot-stock-counts-page) { display: flex; flex-direction: column; }
+  .pilot-main:has(.pilot-stock-counts-page) > * { flex-shrink: 0; }
+  .pilot-main > .workspace-page:has(.pilot-stock-counts-page) { display: flex; flex: 1 1 0; flex-direction: column; gap: 0.5rem; min-height: 31rem; }
+  .pilot-main > .workspace-page > div:has(> .pilot-stock-counts-page) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; margin-top: 0; }
+  .pilot-theme .pilot-stock-counts-page { flex: 1 1 0; min-height: 0; gap: 0.5rem; }
+  .pilot-theme .workspace-page .workspace-card.count-header { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; padding: 0.375rem 0.75rem; }
+  .count-header > div[role="alert"], .count-header > .mt-5 { flex-basis: 100%; margin-top: 0.25rem; margin-bottom: 0.25rem; }
+  .count-header > .border-t { flex: 1; justify-content: flex-end; margin-top: 0; border-top-width: 0; padding-top: 0; }
+  .pilot-theme .workspace-page .workspace-card.count-sessions { padding: 0.375rem 0.75rem; }
+  .count-body { flex: 1 1 0; min-height: 0; gap: 0.5rem; }
+  .count-body > .count-sessions { flex-shrink: 0; }
+  .count-sessions button > div { justify-content: flex-start; }
+  .count-sessions button > div > div { display: flex; gap: 0.5rem; }
+  .count-sessions button > div > span { display: none; }
+  .count-sessions button > p { margin-top: 0; }
+  .pilot-theme .workspace-page .workspace-card.count-detail:not(.hidden) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow-y: auto; padding: 0.625rem 0.75rem 0; }
+  .count-detail > * { flex-shrink: 0; }
+  .count-detail-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; row-gap: 0.25rem; }
+  .count-detail-head .section-header, .count-detail-head .count-status, .count-detail-head .count-counted-by { margin: 0; border: 0; padding: 0; }
+  .count-detail-head .section-header p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .count-counted-by label { display: flex; align-items: center; }
+  .count-counted-by input.input { width: 8rem; }
+  .count-status > :nth-child(2) { display: none; }
+  .count-detail .count-movement p { display: inline; margin-right: 0.5rem; }
+  .count-detail .count-movement { margin-top: 0.5rem; padding-block: 0.375rem; }
+  .count-detail > .count-sheet { display: flex; flex: 1 0 9.5rem; flex-direction: column; margin-top: 0.5rem; }
+  .count-sheet-tools { display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .count-sheet-tools > * { margin-top: 0; }
+  .count-sheet-tools p { display: inline; margin-right: 0.5rem; }
+  .count-sheet > p { margin-top: 0.125rem; }
+  .pilot-theme .pilot-stock-counts-page .count-sheet-wrap td { padding-block: 0.25rem; line-height: 1.25rem; }
+  .pilot-theme .pilot-stock-counts-page .count-sheet-wrap th { padding-block: 0.375rem; }
+  .pilot-theme .count-sheet-wrap td > div { display: inline-flex; margin: 0 0 0 0.5rem; vertical-align: middle; }
+  .pilot-theme .count-sheet-wrap td > p { display: inline; }
+  .pilot-theme .count-sheet-wrap td .input { min-height: 2.25rem; height: 2.25rem; padding-block: 0.25rem; }
+  .count-sheet > .count-sheet-wrap { flex: 1 1 0; min-height: 5.5rem; overflow: auto; }
+  .count-sheet-wrap thead th { position: sticky; top: 0; z-index: 1; background: var(--pilot-surface-muted); }
+  .count-detail .count-differences { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; }
+  .count-detail .count-differences p { font-size: 0.75rem; line-height: 1.125rem; }
+  .count-differences-list { display: flex; flex: 1 1 24rem; flex-wrap: wrap; column-gap: 1rem; }
+  .count-detail .count-differences .count-differences-list,
+  .count-detail .count-differences .count-differences-list > * { margin-top: 0; }
+  .count-detail .count-differences { margin-top: 0.5rem; padding-block: 0.375rem; }
+  .count-footer { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; margin-top: 0.25rem; border-top: 1px solid var(--pilot-line); background: var(--pilot-surface); padding-block: 0.5rem; }
+  .count-footer > label:first-child { flex: 1 1 14rem; margin-top: 0; }
+  .count-footer > div:not(.count-applied) { flex-wrap: nowrap; margin-top: 0; border-top-width: 0; padding-top: 0; }
+  .count-footer > div:not(.count-applied) > p { max-width: 15rem; }
+  .pilot-theme .pilot-stock-counts-page .workspace-card button[type="button"]:not(th button):not(.count-sessions button) { min-height: 2.25rem; padding-block: 0.25rem; }
+  .pilot-theme .pilot-stock-counts-page .workspace-card input.input { min-height: 2.25rem; height: 2.25rem; padding-block: 0.25rem; }
+  .pilot-theme .pilot-stock-counts-page .count-header h1 { font-size: 1.125rem; }
+  .count-footer > label ~ label { flex: 1 1 16rem; order: -1; margin-top: 0; }
+  .count-footer > label:first-child { order: -2; }
+  .count-footer:has(> label ~ label) > div:not(.count-applied) > p { display: none; }
+  .count-footer:has(.count-applied) > div:not(.count-applied) > p { display: none; }
+  .count-footer > div.count-applied { flex: 0 0 auto; margin-top: 0; padding-block: 0.125rem; }
+  .count-footer > .count-applied p { max-width: 17rem; margin-top: 0; font-size: 0.75rem; line-height: 1rem; }
+}
+
 .pilot-theme-dark .pilot-stock-counts-page .workspace-table-wrap {
   overflow: auto;
 }
