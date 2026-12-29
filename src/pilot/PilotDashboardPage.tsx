@@ -1,13 +1,42 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, CalendarDays, ClipboardList, PackageSearch, RefreshCcw, ShoppingCart } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
-import { fetchPilotDashboard, type PilotDashboardResponse } from "./pilotApi";
+import { fetchPilotDashboard, fetchPilotPosLocationStatus, type PilotDashboardResponse, type PilotPosLocationStatus } from "./pilotApi";
+import { usePilotSession } from "./PilotSessionProvider";
 import { formatDate, formatDateTime, formatMoney, formatNumber, statusTone } from "./workspace/pilotWorkspaceUtils";
 
+// Which POS the current location uses, as reported by the server. It says nothing about sync health.
+const POS_BADGES: Record<PilotPosLocationStatus["status"] | "checking" | "unavailable", string> = {
+  checking: "Checking…",
+  square: "Square",
+  clover: "Clover",
+  unconnected: "Not connected",
+  conflict: "Needs review",
+  unavailable: "Unavailable",
+};
+
 export function PilotDashboardPage() {
+  const { currentLocation } = usePilotSession();
+  const locationId = currentLocation?.id ?? null;
+  const [posStatus, setPosStatus] = useState<keyof typeof POS_BADGES>("checking");
+  const posRequestId = useRef(0);
+  const loadPosStatus = useCallback(async () => {
+    const id = ++posRequestId.current;
+    setPosStatus("checking");
+    let next: keyof typeof POS_BADGES = "unavailable";
+    try {
+      if (locationId) {
+        const answer = await fetchPilotPosLocationStatus(locationId);
+        if (answer.locationId === locationId && Object.prototype.hasOwnProperty.call(POS_BADGES, answer.status)) next = answer.status;
+      }
+    } catch {
+      // Stays "Unavailable": the dashboard figures do not depend on this status.
+    }
+    if (posRequestId.current === id) setPosStatus(next);
+  }, [locationId]);
   const [data, setData] = useState<PilotDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +45,8 @@ export function PilotDashboardPage() {
     try { setData(await fetchPilotDashboard()); } catch (err) { setError(err instanceof Error ? err.message : "Could not load the dashboard."); } finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
+  useEffect(() => { void loadPosStatus(); }, [loadPosStatus]);
+  const refresh = () => { void load(); void loadPosStatus(); };
 
   const summary = (data?.summary ?? {}) as Record<string, number>;
   const weeklyWindow = (data?.summary as { weeklyWindow?: { startDate?: string; endDate?: string } } | undefined)?.weeklyWindow;
@@ -38,6 +69,9 @@ export function PilotDashboardPage() {
     ...(data?.pendingDraftReorderPlans ?? []).slice(0, 1).map((plan) => ({ key: "reorder-" + plan.id, label: "Reorder plan draft", detail: plan.name || "Plan awaiting review", to: "/app/inventory?view=reorder&planId=" + plan.id })),
   ].slice(0, 4), [data?.pendingDraftCountSessions, data?.pendingDraftDailyCloseSessions, data?.pendingDraftInvoices, data?.pendingDraftReorderPlans]);
 
+  // A Square sync error still shows here unless this location is known to use Clover.
+  const posBadge = data?.operationalAttention?.square.syncErrorCount && posStatus !== "clover" ? "Needs review" : POS_BADGES[posStatus];
+
   const topMetrics = [
     { label: "Inventory value", value: loading ? "—" : formatMoney(data?.summary.inventoryValue), helper: `${formatNumber(data?.summary.inventoryItemCount)} items tracked` },
     { label: "Purchases this week", value: loading ? "—" : formatMoney(data?.summary.weeklyInvoiceSpend), helper: `${formatNumber(data?.summary.weeklyInvoiceCount)} invoices${weekRange ? ` · ${weekRange}` : ""}` },
@@ -47,12 +81,12 @@ export function PilotDashboardPage() {
 
   return <div className="workspace-page">
     <div className="flex items-center justify-between"><h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">Dashboard</h1></div>
-    {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{data ? `${error} Showing the last loaded figures.` : error}</span><button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50" type="button" onClick={() => void load()} disabled={loading}><RefreshCcw className="h-4 w-4" />{loading ? "Trying…" : "Try again"}</button></div> : null}
+    {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{data ? `${error} Showing the last loaded figures.` : error}</span><button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50" type="button" onClick={refresh} disabled={loading}><RefreshCcw className="h-4 w-4" />{loading ? "Trying…" : "Try again"}</button></div> : null}
     {loading && !data ? <div className="rounded-2xl border border-line bg-slate-50 px-4 py-3 text-sm text-muted" aria-busy="true">Loading dashboard data...</div> : null}
     {!data ? null : <>
 
     {data?.insights ? <Card className="pilot-dashboard-today border-brand-100 bg-brand-50/30 p-4 sm:p-5">
-      <div className="section-header mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><h2 className="text-2xl font-bold tracking-tight text-ink">Today</h2><button aria-label="Refresh dashboard" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800" type="button" onClick={() => void load()}><RefreshCcw className="h-4 w-4" />Refresh</button></div>
+      <div className="section-header mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><h2 className="text-2xl font-bold tracking-tight text-ink">Today</h2><button aria-label="Refresh dashboard" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800" type="button" onClick={refresh}><RefreshCcw className="h-4 w-4" />Refresh</button></div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-5">
         <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Total collected</p><p className="mt-1 text-4xl font-bold tracking-tight text-ink">{formatMoney(data.insights.today.totalCollected)}</p></div>
         <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3"><div><p className="text-xs uppercase tracking-wide text-muted">Orders</p><p className="mt-1 font-bold text-ink">{formatNumber(data.insights.today.orderCount)}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Estimated food cost</p><p className="mt-1 font-bold text-ink">{data.insights.estimatedFoodCost.estimatedFoodCostPercent == null ? "—" : `${data.insights.estimatedFoodCost.estimatedFoodCostPercent.toFixed(1)}%`}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Cost coverage</p><p className="mt-1 font-bold text-ink">{data.insights.estimatedFoodCost.costCoveragePercent.toFixed(0)}%</p></div></div>
@@ -78,7 +112,7 @@ export function PilotDashboardPage() {
         ["Reorder", data?.workflow.reorder ?? "Alert", "/app/inventory?view=reorder", PackageSearch],
         ["Close", data?.workflow.close ?? "Open", "/app/daily-close", CalendarDays],
         ["Purchases", data?.workflow.purchase ?? "Needs review", "/app/purchases", ClipboardList],
-        ["Square", data?.operationalAttention?.square.syncErrorCount ? "Needs review" : "Ready", "/app/square", RefreshCcw],
+        ["POS", posBadge, "/app/pos", RefreshCcw],
       ].map(([label, status, to, Icon]) => <Link key={String(label)} to={String(to)} className="rounded-xl border border-line bg-slate-50 p-3 transition hover:-translate-y-0.5 hover:shadow-soft"><div className="flex items-center justify-between"><span className="rounded-lg bg-brand-50 p-2 text-brand-700"><Icon className="h-4 w-4" /></span><Badge tone={statusTone(String(status))}>{String(status)}</Badge></div><p className="mt-3 text-sm font-bold text-ink">{String(label)}</p></Link>)}</div>
     </Card>
 
