@@ -29,9 +29,11 @@ from .verified_free_cost import (
     verification_fingerprint,
     zero_cost_transfer_decision,
 )
+from .pos import PosProvider
 from .pos_provider import active_providers
 from .models import (
     AuditEvent,
+    CloverShadowOrder,
     DailyCloseSession,
     InventoryItem,
     InventoryMovement,
@@ -384,6 +386,24 @@ def _is_month_to_date_spend(invoice, month_start) -> bool:
     return invoice.invoice_date >= month_start and invoice.status != VOIDED_INVOICE_STATUS
 
 
+def _location_has_pos_sales(location: RestaurantLocation, *, uses_clover: bool) -> bool:
+    """True when the location's connected POS has supplied at least one non-cancelled order."""
+    if uses_clover:
+        return CloverShadowOrder.query.filter(
+            CloverShadowOrder.organization_id == location.organization_id,
+            CloverShadowOrder.restaurant_location_id == location.id,
+            CloverShadowOrder.normalized_status != "cancelled",
+        ).first() is not None
+    connection = SquareConnection.query.filter_by(organization_id=location.organization_id, status="connected").first()
+    if connection is None:
+        return False
+    return SquareOrder.query.filter_by(
+        square_connection_id=connection.id,
+        restaurant_location_id=location.id,
+        is_deleted=False,
+    ).filter(SquareOrder.order_state.notin_(["CANCELED", "CANCELLED"])).first() is not None
+
+
 def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None = None):
     location = location or RestaurantLocation.query.filter_by(id=location_id).first()
     if location is None:
@@ -443,8 +463,10 @@ def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None
     )
     recent_price_changes = _price_changes_for_location(location_id, invoices=invoices)
     inventory_summary = _inventory_summary(location_id, items=inventory_items)
+    # Square state is organization-wide; it does not apply to a location whose only POS is Clover.
+    uses_clover = active_providers(location.id, location.organization_id) == [PosProvider.CLOVER]
     square_attention = {"syncErrorCount": 0, "unmappedVariationCount": 0}
-    if "SQUARE_INTEGRATION" in enabled_modules:
+    if "SQUARE_INTEGRATION" in enabled_modules and not uses_clover:
         connection = SquareConnection.query.filter_by(organization_id=location.organization_id, status="connected").first()
         if connection is not None:
             square_attention["syncErrorCount"] = 1 if connection.sync_error else 0
@@ -462,18 +484,10 @@ def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None
                 .count()
             )
     daily_close_attention = 0
-    today_daily_close = next((session for session in daily_close_sessions if session.business_date == _now().date()), None)
-    square_connection = SquareConnection.query.filter_by(organization_id=location.organization_id, status="connected").first()
-    has_square_sales = bool(
-        square_connection
-        and SquareOrder.query.filter_by(
-            square_connection_id=square_connection.id,
-            restaurant_location_id=location_id,
-            is_deleted=False,
-        ).filter(SquareOrder.order_state.notin_(["CANCELED", "CANCELLED"])).first()
-    )
-    if "DAILY_CLOSE" in enabled_modules and square_connection and has_square_sales and (today_daily_close is None or today_daily_close.status == "DRAFT"):
-        daily_close_attention = 1
+    # Daily Close is keyed by the location's business date, which differs from the UTC date in the evening.
+    today_daily_close = next((session for session in daily_close_sessions if session.business_date == local_now.date()), None)
+    if "DAILY_CLOSE" in enabled_modules and (today_daily_close is None or today_daily_close.status == "DRAFT"):
+        daily_close_attention = 1 if _location_has_pos_sales(location, uses_clover=uses_clover) else 0
     invoices = [invoice for invoice in invoices if invoice.status != VOIDED_INVOICE_STATUS]  # voided invoices are not spend (#232)
     week_invoices = [invoice for invoice in invoices if week_start <= invoice.invoice_date <= week_end]
     week_spend = round(sum(float(invoice.total_amount) for invoice in week_invoices), 2)
