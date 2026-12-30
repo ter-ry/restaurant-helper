@@ -399,7 +399,8 @@ textarea.input {
   .reorder-needs > .reorder-suggestions { flex: 1 1 0; min-height: 11rem; max-height: none; overflow: auto; scroll-padding-top: 4rem; }
   .reorder-suggestions thead { z-index: 1; }
   .pilot-reorder-page .reorder-suggestions table { min-width: 0; }
-  .pilot-theme .reorder-suggestions th { padding: 0.375rem 0.5rem; }
+  /* One line per column name keeps the sticky header within scroll-padding-top whatever the font width. */
+  .pilot-theme .reorder-suggestions th { padding: 0.375rem 0.5rem; white-space: nowrap; }
   .pilot-theme .reorder-suggestions td { padding: 0.375rem 0.5rem; line-height: 1.25rem; }
   .reorder-needs > .reorder-groups { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 5rem; max-height: 30%; margin-top: 0.5rem; }
   .pilot-reorder-page .reorder-groups > .section-header { flex-shrink: 0; margin-bottom: 0.375rem; }
