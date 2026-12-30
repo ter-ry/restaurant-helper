@@ -41,6 +41,17 @@ function fixture(close: string, overrides: Partial<{ readyForCsv: number; needsR
 const summaryCsv = (close: string, overrides = {}) => buildCsv(buildSummaryCsvRows(buildSummaryRows(fixture(close, overrides))));
 
 describe("owner report CSV exports (exact values)", () => {
+  it("names the week the price-change count covers, for none, one and several", () => {
+    const row = (count: number) => {
+      const data = fixture("Complete");
+      data.dashboard.summary.recentPriceChangeCount = count;
+      return buildSummaryRows(data).find((entry) => entry.section === "Price changes");
+    };
+    expect(row(0)).toEqual({ section: "Price changes", status: "No events this week", detail: "No price changes this week.", tone: "info" });
+    expect(row(1)).toEqual({ section: "Price changes", status: "Captured", detail: "1 price change this week.", tone: "success" });
+    expect(row(2)?.detail).toBe("2 price changes this week.");
+  });
+
   it("exports the full summary CSV with a completed close as the backend reports it", () => {
     expect(summaryCsv("Complete")).toBe([
       "section,status,detail",
@@ -48,7 +59,7 @@ describe("owner report CSV exports (exact values)", () => {
       "Supplier spend,Ready,Dairy Co leads spending this period.",
       "Inventory summary,Ready,12 items and 9 movement records tracked.",
       "Daily close,Complete,Close workflow is caught up.",
-      "Price changes,Captured,2 recent price changes flagged.",
+      "Price changes,Captured,2 price changes this week.",
       "Monthly owner report,Ready,Queen St Cafe is ready for the accountant handoff when the blockers clear.",
       "Audit trail,Ready,2 audit events captured for the current organization.",
     ].join("\n"));

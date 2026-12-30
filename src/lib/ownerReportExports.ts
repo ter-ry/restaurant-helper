@@ -32,7 +32,7 @@ export function toneForStatus(status: string): StatusTone {
   if (status === "Needs review" || status === "Needs mapping" || status === "Not ready" || status === "Incomplete") {
     return "warning";
   }
-  if (status === "No events") {
+  if (status === "No events" || status === "No events this week") {
     return "info";
   }
   return "neutral";
@@ -54,6 +54,8 @@ export function buildSummaryRows(data: OwnerReportsData): StatusRow[] {
   const needsMapping = data.purchases.exportReadiness.needsMapping;
   const exportStatus = purchaseReady > 0 && needsReview === 0 && needsMapping === 0 ? "Ready" : needsReview > 0 ? "Needs review" : needsMapping > 0 ? "Needs mapping" : "Not ready";
   const monthlyStatus = exportStatus === "Ready" && (data.dashboard.summary.inventoryMovementCount ?? 0) > 0 && isCloseCaughtUp(data.dashboard.workflow.close) ? "Ready" : "Needs review";
+  // The dashboard counts price changes in the current week only; older ones stay listed in recentPriceChanges.
+  const priceChangeCount = data.dashboard.summary.recentPriceChangeCount ?? 0;
 
   return [
     {
@@ -82,9 +84,9 @@ export function buildSummaryRows(data: OwnerReportsData): StatusRow[] {
     },
     {
       section: "Price changes",
-      status: (data.dashboard.summary.recentPriceChangeCount ?? 0) > 0 ? "Captured" : "No events",
-      detail: (data.dashboard.summary.recentPriceChangeCount ?? 0) > 0 ? `${data.dashboard.summary.recentPriceChangeCount} recent price changes flagged.` : "No price changes were detected.",
-      tone: toneForStatus((data.dashboard.summary.recentPriceChangeCount ?? 0) > 0 ? "Captured" : "No events"),
+      status: priceChangeCount > 0 ? "Captured" : "No events this week",
+      detail: priceChangeCount > 0 ? `${priceChangeCount} price ${priceChangeCount === 1 ? "change" : "changes"} this week.` : "No price changes this week.",
+      tone: toneForStatus(priceChangeCount > 0 ? "Captured" : "No events this week"),
     },
     {
       section: "Monthly owner report",
