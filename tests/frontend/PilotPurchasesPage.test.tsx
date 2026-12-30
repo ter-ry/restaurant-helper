@@ -248,6 +248,13 @@ describe("PilotPurchasesPage", () => {
     }));
   });
 
+  it("labels the price change count without claiming every change is material", async () => {
+    renderPage();
+
+    expect(await screen.findByText("Recent price changes")).toBeVisible();
+    expect(screen.queryByText("Material price changes")).not.toBeInTheDocument();
+  });
+
   it("starts on a blank new purchase even when historical completed invoices exist", async () => {
     renderPage();
 
