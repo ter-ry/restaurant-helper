@@ -34,3 +34,22 @@ def test_reorder_counts_are_non_overlapping_and_match_attention(client):
     attention = client.get("/api/pilot/attention").get_json()
     assert attention["reorder"]["count"] == summary["inventoryUrgentReorderCount"]
     assert body["operationalAttention"]["reorder"]["count"] == summary["inventoryUrgentReorderCount"]
+
+
+def test_price_change_count_covers_only_the_labelled_week(client, monkeypatch):
+    # The Dashboard prints this count next to weeklyWindow, so older changes must not be in it.
+    monkeypatch.setattr(pilot_module, "_now", lambda: datetime(2026, 11, 23, 2, 0, tzinfo=timezone.utc))
+    login(client)
+    item = next(i for i in client.get("/api/pilot/inventory").get_json()["items"] if i["name"] == "Chicken Breast")
+    base = client.get("/api/pilot/dashboard").get_json()["summary"]["recentPriceChangeCount"]
+    # _create sets the unit price to the given amount, so each new amount is a price change.
+    _create(client, item, "2026-09-01", 10)
+    _create(client, item, "2026-09-08", 11)  # old change
+    _create(client, item, "2026-11-15", 12)  # previous Sunday
+    assert client.get("/api/pilot/dashboard").get_json()["summary"]["recentPriceChangeCount"] == base
+    _create(client, item, "2026-11-16", 13)  # Monday
+    _create(client, item, "2026-11-22", 14)  # Sunday
+    _create(client, item, "2026-11-23", 15)  # next Monday (future-dated)
+    body = client.get("/api/pilot/dashboard").get_json()
+    assert body["summary"]["recentPriceChangeCount"] - base == 2
+    assert len(body["recentPriceChanges"]) == 6  # the list is still the latest changes, not only this week's
