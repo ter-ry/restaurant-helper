@@ -464,6 +464,20 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900
       expect(await mainOverflow(page)).toBeLessThanOrEqual(0);
       await expectNoOverflow(page);
 
+      // Shift+Tab back up the list: the focused row action is never hidden under the sticky column names.
+      await last.focus();
+      const covered: number[] = [];
+      for (let row = many.length - 2; row >= 0; row -= 1) {
+        await page.keyboard.press("Shift+Tab");
+        const clear = await page.evaluate(() => {
+          const button = document.activeElement!;
+          const header = button.closest("table")!.querySelector("thead")!;
+          return button.getBoundingClientRect().top >= header.getBoundingClientRect().bottom - 1;
+        });
+        if (!clear) covered.push(row);
+      }
+      expect(covered).toEqual([]);
+
       await page.getByRole("tab", { name: "History" }).click();
       expect(await mainOverflow(page)).toBeLessThanOrEqual(0);
       const oldest = page.getByRole("button", { name: "Open Old plan 25" });
