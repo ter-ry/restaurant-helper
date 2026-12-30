@@ -334,6 +334,7 @@ def _price_changes_for_location(
     location_id: int,
     *,
     invoices: list[PurchaseInvoice] | None = None,
+    limit: int | None = 25,
 ):
     invoices = invoices if invoices is not None else PurchaseInvoice.query.filter_by(location_id=location_id).order_by(PurchaseInvoice.invoice_date.asc(), PurchaseInvoice.created_at.asc()).all()
     invoices = sorted((invoice for invoice in invoices if invoice.status != "Corrected"), key=lambda invoice: (invoice.invoice_date, invoice.created_at))
@@ -368,7 +369,7 @@ def _price_changes_for_location(
                         }
                     )
             seen[key] = Decimal(line.unit_price).quantize(MONEY)
-    return list(reversed(changes[-25:]))
+    return list(reversed(changes if limit is None else changes[-limit:]))
 
 
 def _business_month_start(location: RestaurantLocation | None, now: datetime | None = None):
@@ -461,7 +462,7 @@ def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None
         .options(joinedload(InventoryItem.supplier))
         .all()
     )
-    recent_price_changes = _price_changes_for_location(location_id, invoices=invoices)
+    price_changes = _price_changes_for_location(location_id, invoices=invoices, limit=None)
     inventory_summary = _inventory_summary(location_id, items=inventory_items)
     # Square state is organization-wide; it does not apply to a location whose only POS is Clover.
     uses_clover = active_providers(location.id, location.organization_id) == [PosProvider.CLOVER]
@@ -526,11 +527,12 @@ def _dashboard_snapshot(location_id: int, *, location: RestaurantLocation | None
             # Non-overlapping reorder categories (#351): urgent = out of stock or at/below minimum; running low = above minimum but below PAR.
             "inventoryUrgentReorderCount": inventory_summary["inventoryReorderNowCount"] + inventory_summary["inventoryOutOfStockCount"],
             "inventoryRunningLowCount": inventory_summary["inventoryLowStockCount"],
-            "recentPriceChangeCount": len(recent_price_changes),
+            # Shown beside weeklyWindow, so only changes on invoices dated in that week (#315).
+            "recentPriceChangeCount": sum(week_start.isoformat() <= change["invoiceDate"] <= week_end.isoformat() for change in price_changes),
         },
         "recentInvoices": [serialize_purchase_invoice(invoice) for invoice in recent_invoices],
         "recentMovements": serialize_inventory_movements(movements),
-        "recentPriceChanges": recent_price_changes[:6],
+        "recentPriceChanges": price_changes[:6],
         "pendingDraftInvoices": [serialize_purchase_invoice(invoice) for invoice in draft_invoices[:5]],
         "pendingDraftCountSessions": [serialize_count_session(session_record) for session_record in count_sessions if session_record.status == "Draft"][:5],
         "pendingDraftDailyCloseSessions": [serialize_daily_close_session(session_record) for session_record in daily_close_sessions if session_record.status == "DRAFT"][:5],
