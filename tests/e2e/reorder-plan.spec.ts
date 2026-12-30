@@ -421,3 +421,54 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+  test.describe(`Reorder viewport-first workspace at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    const mainOverflow = (page: Page) => page.evaluate(() => {
+      const main = document.querySelector("main.pilot-main")!;
+      return main.scrollHeight - main.clientHeight;
+    });
+
+    test("a long recommendation list and history scroll inside the page, not the page itself", async ({ page }) => {
+      const world = newWorld();
+      const many = Array.from({ length: 25 }, (_, i) => ({ ...SUGGESTIONS[0], id: 100 + i, inventoryItemId: 100 + i, inventoryItemName: `Bulk item ${i + 1}` }));
+      for (let i = 1; i <= 25; i += 1) {
+        const plan: Plan = {
+          id: i, organizationId: 42, locationId: 7, name: `Old plan ${i}`, status: "Completed", notes: "", createdByUserId: 1, preparedByUserId: 1, completedByUserId: 1,
+          preparedAt: "2026-10-01T10:00:00Z", completedAt: "2026-10-01T11:00:00Z", lineCount: 0, supplierCount: 0, estimatedCost: 0, includedCost: 0,
+          estimateStatus: "complete", excludedCount: 0, lines: [], createdAt: null, updatedAt: null,
+        };
+        world.plans.push(plan);
+      }
+      await installWorld(page, world);
+      const groupedBySupplier = ["Toronto Poultry Co", "Ontario Dairy"].map((supplier) => ({
+        supplier, itemCount: 12, estimatedOrderTotal: 576, estimateStatus: "complete",
+        lines: many.slice(0, 12).map((item) => ({ id: item.id, inventoryItemName: item.inventoryItemName, suggestedPurchaseQuantity: 2, adjustedQuantity: 8, purchaseUnit: "case", unit: "kg" })),
+      }));
+      await page.route("**/api/pilot/reorder-plan", (route) => json(route, { suggestions: many, groupedBySupplier, activeInventoryItemCount: 25, inventoryItems: [], refreshedAt: null }));
+      await openReorder(page);
+      await expect(page.getByText("Bulk item 25")).toBeAttached();
+
+      expect(await mainOverflow(page)).toBeLessThanOrEqual(0);
+      await expect(page.getByRole("button", { name: "Start / reopen draft" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("tab", { name: "History" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("heading", { name: "By supplier" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Add to draft" }).nth(1)).toBeInViewport({ ratio: 1 });
+      // The row action is reachable without scrolling the table sideways.
+      expect(await page.locator(".reorder-suggestions").evaluate((table) => table.scrollWidth - table.clientWidth)).toBeLessThanOrEqual(0);
+      const last = page.getByRole("button", { name: "Add to draft" }).last();
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect(await mainOverflow(page)).toBeLessThanOrEqual(0);
+      await expectNoOverflow(page);
+
+      await page.getByRole("tab", { name: "History" }).click();
+      expect(await mainOverflow(page)).toBeLessThanOrEqual(0);
+      const oldest = page.getByRole("button", { name: "Open Old plan 25" });
+      await oldest.scrollIntoViewIfNeeded();
+      await expect(oldest).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
