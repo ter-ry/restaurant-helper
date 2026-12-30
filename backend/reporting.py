@@ -401,6 +401,46 @@ def _usage_variance(location: RestaurantLocation, items: list[InventoryItem], or
     } for row in (trusted.get("ingredientUsage") or [])]
     available = bool(rows) and all(row["physical"] is not None for row in rows)
     return {"valid": available, "message": None if available else "No completed count evidence for this period", "rows": rows}
+
+
+def dashboard_today_sales(location: RestaurantLocation, day: date, recent_summaries: list[SquareDailySalesSummary]) -> dict[str, Any]:
+    """The Dashboard "Today" figures for one local business day, from the same sources as the Daily report (#315)."""
+    from .clover_reporting import _total_collected, clover_period, location_uses_clover
+
+    if location_uses_clover(location):
+        period = clover_period(location, day, day, today=day)
+        collected = _total_collected(period)
+        # A total Clover cannot verify has no figures at all: never $0, and never a count beside a missing total.
+        status = "verified" if period["status"] == "available" else period["status"]
+        return {"businessDate": day.isoformat(), "totalCollected": collected, "orderCount": None if collected is None else period["orderCount"],
+                "coverage": {"status": status, "reason": period["reason"], "confirmedZero": False}}
+    connection = SquareConnection.query.filter_by(organization_id=location.organization_id).first()
+    nearby = [] if connection is None else _square_orders_around(location, day, day)
+    # Summaries are keyed by UTC date, so they only stand in when there are no orders to place on the local day.
+    summaries = [] if nearby else recent_summaries
+    totals = _sales_totals(_orders_for_period(nearby, location, day, day), summaries, day, day)
+    coverage = _sales_coverage(connection, location, day, day, totals)
+    return {"businessDate": day.isoformat(), "totalCollected": _money(totals["net"]), "orderCount": totals["orders"],
+            "coverage": {key: coverage[key] for key in ("status", "reason", "confirmedZero")}}
+
+
+def _square_orders_around(location: RestaurantLocation, start: date, end: date) -> list[SquareOrder]:
+    """Orders whose UTC moment is near the period: a padded superset; callers filter on the local business date."""
+    order_moment = func.coalesce(SquareOrder.ordered_at, SquareOrder.closed_at, SquareOrder.created_at)
+    return (
+        SquareOrder.query.options(selectinload(SquareOrder.lines))
+        .filter(
+            SquareOrder.restaurant_location_id == location.id,
+            or_(
+                order_moment.is_(None),
+                (order_moment >= datetime.combine(start - timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc))
+                & (order_moment < datetime.combine(end + timedelta(days=3), datetime.min.time(), tzinfo=timezone.utc)),
+            ),
+        )
+        .all()
+    )
+
+
 def build_report(*, location: RestaurantLocation, view: str, start: date | None = None, end: date | None = None) -> dict[str, Any]:
     from .pilot_api import _inventory_summary, _price_changes_for_location, _reorder_suggestion_for_item, _status_for_item
 
@@ -439,22 +479,11 @@ def build_report(*, location: RestaurantLocation, view: str, start: date | None 
         .all()
     )
     connection = SquareConnection.query.filter_by(organization_id=organization_id).first()
-    order_moment = func.coalesce(SquareOrder.ordered_at, SquareOrder.closed_at, SquareOrder.created_at)
-    all_orders = (
-        SquareOrder.query.options(selectinload(SquareOrder.lines))
-        .filter(
-            SquareOrder.restaurant_location_id == location.id,
-            or_(
-                order_moment.is_(None),
-                (order_moment >= datetime.combine(window_start - timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc))
-                & (order_moment < datetime.combine(window_end + timedelta(days=3), datetime.min.time(), tzinfo=timezone.utc)),
-            ),
-        )
-        .all()
-    )
+    all_orders = _square_orders_around(location, window_start, window_end)
     orders = _orders_for_period(all_orders, location, start_date, end_date)
     prior_orders = _orders_for_period(all_orders, location, prior_start, prior_end) if prior_start and prior_end else []
-    summaries = (
+    # Same rule as the Dashboard: UTC-dated summaries never stand in while there are orders for the period.
+    summaries = [] if all_orders else (
         SquareDailySalesSummary.query.filter(
             SquareDailySalesSummary.restaurant_location_id == location.id,
             SquareDailySalesSummary.sale_date >= window_start,
