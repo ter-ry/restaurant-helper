@@ -115,14 +115,18 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _business_week_window(location: RestaurantLocation | None, now: datetime | None = None):
-    """Current calendar week (Monday-Sunday) in the location's business timezone, as (monday, sunday) dates (#351)."""
+def _location_business_date(location: RestaurantLocation | None, now: datetime | None = None):
     now = now or _now()
     try:
         zone = ZoneInfo((location.timezone if location else None) or "America/Toronto")
     except ZoneInfoNotFoundError:
         zone = timezone.utc
-    today = now.astimezone(zone).date()
+    return now.astimezone(zone).date()
+
+
+def _business_week_window(location: RestaurantLocation | None, now: datetime | None = None):
+    """Current calendar week (Monday-Sunday) in the location's business timezone, as (monday, sunday) dates (#351)."""
+    today = _location_business_date(location, now)
     monday = today - timedelta(days=today.weekday())
     return monday, monday + timedelta(days=6)
 
@@ -1375,22 +1379,15 @@ def dashboard():
         return permission_error
     snapshot = _dashboard_snapshot(location.id, location=location)
     if organization_has_enabled_module(organization.id, "REPORTING"):
-        business_date = datetime.now(timezone.utc).date()
         summaries = (
             SquareDailySalesSummary.query.filter_by(restaurant_location_id=location.id)
             .order_by(SquareDailySalesSummary.sale_date.desc())
             .limit(8)
             .all()
         )
-        today_summaries = [summary for summary in summaries if summary.sale_date == business_date]
-        total_collected = sum((Decimal(str(summary.net_amount or 0)) for summary in today_summaries), Decimal("0"))
-        order_count = sum(int(summary.order_count or 0) for summary in today_summaries)
+        from .reporting import dashboard_today_sales
         snapshot["insights"] = {
-            "today": {
-                "totalCollected": float(total_collected),
-                "orderCount": order_count,
-                "topMenuItem": None,
-            },
+            "today": {**dashboard_today_sales(location, _location_business_date(location), summaries), "topMenuItem": None},
             "week": {
                 "totalCollected": float(sum((Decimal(str(summary.net_amount or 0)) for summary in summaries), Decimal("0"))),
                 "salesChange": None,
