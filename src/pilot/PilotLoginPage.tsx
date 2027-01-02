@@ -5,6 +5,13 @@ import { startGoogleLogin } from "../lib/customerAuth";
 import { demoReadOnly, pilotSeedLoginEnabled } from "./pilotConfig";
 import { usePilotSession } from "./PilotSessionProvider";
 
+const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: "Google sign-in was cancelled. You have not been signed in. Continue with Google to try again.",
+  expired: "That sign-in attempt expired or was no longer valid. Continue with Google to start again.",
+  account_conflict: "That Google account is already associated with a different Flowtally account. Choose another Google account or contact support.",
+  failed: "We couldn’t complete Google sign-in. Please try again in a moment.",
+};
+
 function useLoginReturnTo() {
   const location = useLocation();
 
@@ -104,6 +111,12 @@ function SeedLoginForm({ returnTo }: { returnTo: string }) {
 export function PilotLoginPage() {
   const { status, error, signInDemo } = usePilotSession();
   const returnTo = useLoginReturnTo();
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  const googleErrorCode = query.get("googleError");
+  const googleError = googleErrorCode
+    ? (Object.hasOwn(GOOGLE_ERROR_MESSAGES, googleErrorCode) ? GOOGLE_ERROR_MESSAGES[googleErrorCode] : GOOGLE_ERROR_MESSAGES.failed)
+    : null;
   const [launchingGoogle, setLaunchingGoogle] = useState(false);
   const [openingDemo, setOpeningDemo] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
@@ -127,7 +140,8 @@ export function PilotLoginPage() {
   async function handleGoogleLogin() {
     setLaunchingGoogle(true);
     try {
-      startGoogleLogin({ returnTo });
+      // After a failed attempt the login URL has no destination; keep the one already stored.
+      startGoogleLogin(googleError && !query.has("redirectTo") ? undefined : { returnTo });
     } catch {
       setLaunchingGoogle(false);
     }
@@ -159,6 +173,7 @@ export function PilotLoginPage() {
                 <div className="rounded-2xl bg-brand-50 p-3 text-brand-700"><LockKeyhole className="h-6 w-6" /></div>
                 <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Login</p><h2 className="mt-1 text-2xl font-bold text-ink">Continue with Google</h2></div>
               </div>
+              {googleError ? <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{googleError}</div> : null}
               <button
                 className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={launchingGoogle || status === "loading"}

@@ -78,4 +78,20 @@ describe("PilotLoginPage", () => {
 
     expect(screen.getByRole("button", { name: "Redirecting to Google…" })).toBeVisible();
   });
+
+  it.each([
+    ["cancelled", /sign-in was cancelled/i],
+    ["expired", /expired or was no longer valid/i],
+    ["account_conflict", /different Flowtally account/i],
+    ["failed", /couldn’t complete Google sign-in/i],
+    ["toString", /couldn’t complete Google sign-in/i],
+  ])("explains a %s Google sign-in and allows a retry that keeps the destination", (code, message) => {
+    sessionMocks.usePilotSession.mockReturnValue({ status: "signedOut", error: null });
+
+    renderPage(`/app/login?googleError=${code}`);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(sessionMocks.startGoogleLogin).toHaveBeenCalledWith(undefined);
+  });
 });
