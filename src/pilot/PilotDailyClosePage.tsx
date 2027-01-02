@@ -10,6 +10,7 @@ import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
 import { SectionHeader } from "../components/SectionHeader";
 import { describeReconciliation } from "./dailyClose/reconciliationUnits";
+import { useWideWorkspace } from "./dailyClose/useWideWorkspace";
 import { usePilotSession } from "./PilotSessionProvider";
 import { WorkspacePageHeader } from "./workspace/WorkspacePageHeader";
 import {
@@ -200,6 +201,12 @@ export function PilotDailyClosePage() {
   const moneyOrUnavailable = (value: unknown) => (value == null || value === "" || !Number.isFinite(Number(value)) ? "Unavailable" : formatMoney(Number(value)));
   const foodCost = snapshot?.foodCost;
   const completed = currentSession?.status === "COMPLETED";
+  const wide = useWideWorkspace();
+  // A different close starts at its top, not wherever the previous one was scrolled to.
+  const closePanelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (closePanelRef.current) closePanelRef.current.scrollTop = 0;
+  }, [currentSession?.id]);
   const cashReconciliation: CashReconciliation = snapshot?.cashReconciliation ?? { status: "unavailable", mode: null, expectedCash: null, openingFloat: null, cashPayments: null, cashRefunds: null, paidIn: null, paidOut: null, closedCash: null };
   const finiteOrNull = (value: unknown) => (value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null); // Number(null) is 0: never invent a figure
   const expectedCash = finiteOrNull(cashReconciliation.expectedCash);
@@ -273,28 +280,21 @@ export function PilotDailyClosePage() {
     void load(selectedLocationId ?? undefined, sessionDate);
   };
 
+  const saveNotesButton = (
+    <button
+      className="daily-close-secondary-action inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50"
+      type="button"
+      disabled={saving !== null || showsOtherSelection}
+      onClick={() => void saveNotes()}
+    >
+      <Save className="h-4 w-4" />
+      Save notes
+    </button>
+  );
+
   return (
     <div className="workspace-page pilot-daily-close-page">
-      <WorkspacePageHeader
-        title="Daily Close"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Link className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50" to="/app/square">
-              <ExternalLink className="h-4 w-4" />
-              {isClover ? "Open Clover settings" : squareSnapshotReady ? (squareConnected ? "Open Square" : "Connect Square") : "Checking Square…"}
-            </Link>
-            <button
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-              type="button"
-              onClick={() => void load()}
-            >
-              <RefreshCw className="h-4 w-4" />
-              Refresh
-            </button>
-          </div>
-        }
-        metrics={[]}
-      />
+      <WorkspacePageHeader title="Daily Close" metrics={[]} className="xl:sr-only" />
 
       <Card className="compact-form p-3 xl:flex xl:flex-wrap xl:items-center xl:gap-x-4 xl:gap-y-2" data-testid="daily-close-toolbar">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between xl:flex-auto">
@@ -355,11 +355,22 @@ export function PilotDailyClosePage() {
                 <Lock className="h-4 w-4" />
                 Complete close
               </button>
+              {wide ? saveNotesButton : null}
             </>
           ) : !currentSession ? (
             <button className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={!selectedLocationId || saving !== null || loadFailed || loading || showsOtherSelection} onClick={() => void openClose()}>
               <RefreshCw className="h-4 w-4" />
               Start close
+            </button>
+          ) : null}
+          {completed && currentSession ? (
+            <button
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-ink px-3 py-2 text-sm font-semibold text-white"
+              type="button"
+              onClick={() => downloadDailyCloseCsv(currentSession, loadedLocationName)}
+            >
+              <Download className="h-4 w-4" />
+              Download close CSV
             </button>
           ) : null}
           {completed ? <Badge tone="success"><Lock className="mr-1 h-3.5 w-3.5" /> Completed snapshot</Badge> : null}
@@ -389,6 +400,16 @@ export function PilotDailyClosePage() {
             </>
           )}
         </div>
+        <div className="mt-3 flex flex-wrap gap-2 xl:ml-auto xl:mt-0">
+          <Link className="daily-close-secondary-action inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink" to="/app/square">
+            <ExternalLink className="h-4 w-4" />
+            {isClover ? "Open Clover settings" : squareSnapshotReady ? (squareConnected ? "Open Square" : "Connect Square") : "Checking Square…"}
+          </Link>
+          <button className="daily-close-secondary-action inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink" type="button" onClick={() => void load()}>
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </button>
+        </div>
       </Card>
 
       {error ? (
@@ -405,8 +426,13 @@ export function PilotDailyClosePage() {
       {message ? <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">{message}</div> : null}
       {loading ? <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-muted" aria-busy="true">Loading daily close…</div> : null}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
-        <Card className="workspace-card">
+      <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_23rem] xl:grid-rows-[minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div
+          ref={closePanelRef}
+          className="workspace-card rounded-2xl border border-line bg-white shadow-soft xl:min-h-0 xl:overflow-y-auto"
+          data-testid="daily-close-panel"
+          {...(wide ? { role: "region", "aria-label": "Close details", tabIndex: 0 } : {})}
+        >
           <SectionHeader
             title={completed ? "Completed daily close" : currentSession ? "Active daily close" : "Start a daily close"}
             description={
@@ -431,6 +457,20 @@ export function PilotDailyClosePage() {
                   </Badge>
                 ) : null}
               </div>
+              {completed ? (
+                <DailyCloseCorrections
+                  key={currentSession.id}
+                  originalCountedCash={finiteOrNull(cashReconciliation.countedCash)}
+                  originalOverShort={finiteOrNull(cashReconciliation.overShort)}
+                  originalNotes={currentSession.notes ?? ""}
+                  expectedCash={expectedCash}
+                  corrections={data?.corrections ?? []}
+                  effective={data?.effectiveSnapshot ?? null}
+                  canCorrect={canCorrect}
+                  onSubmit={submitCorrection}
+                />
+              ) : null}
+
               {squareFreshness?.state === "temporarily_unavailable" ? (
                 <p className="text-sm text-muted">Square is temporarily unavailable. This close is showing the last known sales information.</p>
               ) : squareFreshness?.state === "stale" ? (
@@ -609,7 +649,7 @@ export function PilotDailyClosePage() {
               <div className="rounded-3xl border border-line bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-bold text-ink">Notes</p>
-                  {completed ? <span className="text-xs font-semibold uppercase tracking-wide text-muted">Read only</span> : null}
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">{completed ? `Read only · Completed ${formatDateTime(currentSession.completedAt)}` : "Draft"}</span>
                 </div>
                 <textarea
                   className="input mt-3 min-h-10 w-full"
@@ -619,48 +659,8 @@ export function PilotDailyClosePage() {
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Add context for unusual sales, waste, or count discrepancies."
                 />
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    type="button"
-                    disabled={completed || !currentSession || saving !== null || showsOtherSelection}
-                    onClick={() => void saveNotes()}
-                  >
-                    <Save className="h-4 w-4" />
-                    Save notes
-                  </button>
-                  {completed && currentSession ? (
-                    <button
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50"
-                      type="button"
-                      onClick={() => downloadDailyCloseCsv(currentSession, loadedLocationName)}
-                    >
-                      <Download className="h-4 w-4" />
-                      Download close CSV
-                    </button>
-                  ) : null}
-                  {currentSession ? (
-                    <span className="inline-flex items-center rounded-full border border-line bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                      {completed ? `Completed ${formatDateTime(currentSession.completedAt)}` : "Draft"}
-                    </span>
-                  ) : null}
-                </div>
+                {currentSession && !completed && !wide ? <div className="mt-3">{saveNotesButton}</div> : null}
               </div>
-
-
-              {completed ? (
-                <DailyCloseCorrections
-                  key={currentSession.id}
-                  originalCountedCash={finiteOrNull(cashReconciliation.countedCash)}
-                  originalOverShort={finiteOrNull(cashReconciliation.overShort)}
-                  originalNotes={currentSession.notes ?? ""}
-                  expectedCash={expectedCash}
-                  corrections={data?.corrections ?? []}
-                  effective={data?.effectiveSnapshot ?? null}
-                  canCorrect={canCorrect}
-                  onSubmit={submitCorrection}
-                />
-              ) : null}
 
               <div className="rounded-3xl border border-line bg-slate-50 p-4">
                 <SectionHeader title="Additional context" description="Optional operational context for this close." />
@@ -686,9 +686,13 @@ export function PilotDailyClosePage() {
               </div>
             </div>
           )}
-        </Card>
+        </div>
 
-        <div className="space-y-4 xl:sticky xl:top-4" data-testid="daily-close-side-column">
+        <div
+          className="space-y-4 xl:min-h-0 xl:overflow-y-auto"
+          data-testid="daily-close-side-column"
+          {...(wide ? { role: "region", "aria-label": "Calendar and history", tabIndex: 0 } : {})}
+        >
           <Card className="workspace-card">
             <div className="xl:sr-only">
               <SectionHeader title="Calendar" />
