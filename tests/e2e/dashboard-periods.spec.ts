@@ -77,3 +77,16 @@ test("the Reports address keeps its date range controls", async ({ page }) => {
   await expect(page.getByLabel("Report date range")).toBeVisible();
   await expect(page).toHaveURL(/\/app\/reports$/);
 });
+
+test("a date typed segment by segment loads that day, even when a partly typed value is in the future", async ({ page }) => {
+  const requests = await world(page);
+  await page.clock.setFixedTime(new Date("2027-05-10T16:00:00Z"));
+  await page.goto("/app/dashboard?view=daily&date=2027-03-03", { waitUntil: "domcontentloaded" });
+  const date = page.getByLabel("Business date");
+  await expect(date).toHaveValue("2027-03-03");
+  await date.click({ position: { x: 16, y: 20 } }); // the month segment
+  await page.keyboard.type("11202026", { delay: 50 });
+  await expect(date).toHaveValue("2026-11-20");
+  await expect(page.getByTestId("report-period")).toContainText("Nov 20, 2026");
+  await expect.poll(() => requests.at(-1)).toBe("2026-11-20..2026-11-20");
+});

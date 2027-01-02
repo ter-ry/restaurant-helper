@@ -34,7 +34,8 @@ export function PeriodPicker({ period, date, today, onChange }: { period: Report
   const atLatest = period === "day" ? date >= today : calendarWeekRange(date).startDate >= calendarWeekRange(today).startDate;
   const commit = (next: string) => {
     setDraft(next);
-    const usable = validPastDate(next > today ? today : next, today);
+    // No clamping here: a half-typed date can be in the future, and replacing it would lose what is being typed.
+    const usable = validPastDate(next, today);
     if (usable && usable !== date) onChange(usable);
   };
   const button = "inline-flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-white text-ink disabled:cursor-not-allowed disabled:opacity-40";
