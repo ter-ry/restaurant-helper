@@ -244,7 +244,7 @@ describe("OwnerReportsPage", () => {
       { section: "Supplier spend", status: "Ready", detail: "Dairy Co leads spending this period." },
       { section: "Inventory summary", status: "Ready", detail: "12 items and 9 movement records tracked." },
       { section: "Daily close", status: "Complete", detail: "Close workflow is caught up." },
-      { section: "Price changes", status: "No events", detail: "No price changes were detected." },
+      { section: "Price changes", status: "No events this week", detail: "No price changes this week." },
       { section: "Monthly owner report", status: "Ready", detail: "Queen St Cafe is ready for the accountant handoff when the blockers clear." },
       { section: "Audit trail", status: "No events", detail: "No audit events have been recorded yet." },
     ]);
