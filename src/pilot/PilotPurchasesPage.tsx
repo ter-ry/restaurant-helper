@@ -1257,7 +1257,7 @@ export function PilotPurchasesPage() {
           <div className="flex flex-wrap items-center gap-2">
             {[
               { label: "Needs review", value: hasLoaded ? formatNumber(data?.summary?.uploadsNeedingReview ?? 0) : "—" },
-              { label: "Material price changes", value: hasLoaded ? formatNumber(data?.summary?.priceChangesFlagged ?? 0) : "—" },
+              { label: "Recent price changes", value: hasLoaded ? formatNumber(data?.summary?.priceChangesFlagged ?? 0) : "—" },
               { label: "Received this month", value: hasLoaded ? formatNumber(data?.summary?.receivedThisMonth ?? 0) : "—" },
               { label: "Spend this month", value: hasLoaded ? formatMoney(data?.summary?.thisMonthSpend ?? 0) : "—" },
             ].map((metric) => (

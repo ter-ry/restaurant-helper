@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotDashboardPage } from "../../src/pilot/PilotDashboardPage";
@@ -192,6 +192,34 @@ describe("PilotDashboardPage", () => {
 
     expect(screen.getByRole("link", { name: /Review reorder/ })).toHaveAttribute("href", "/app/inventory?view=reorder");
   });
+
+  it("does not present a day with no recorded sales as a confirmed zero", async () => {
+    const base = await pilotApiMocks.fetchPilotDashboard();
+    pilotApiMocks.fetchPilotDashboard.mockResolvedValue({
+      ...base,
+      insights: { today: { totalCollected: 0, orderCount: 0 }, estimatedFoodCost: { estimatedFoodCostPercent: null, costCoveragePercent: 0, totalMappedMenuSalesAmount: 0 } },
+    });
+    render(<MemoryRouter><PilotDashboardPage /></MemoryRouter>);
+
+    const card = (await screen.findByRole("heading", { name: "Today" })).closest(".pilot-dashboard-today") as HTMLElement;
+    expect(card).toHaveTextContent("No sales recorded for today yet. This is not a confirmed $0.");
+    for (const label of ["Total collected", "Orders", "Estimated food cost", "Cost coverage"]) {
+      expect(within(card).getByText(label).nextElementSibling).toHaveTextContent(/^—$/);
+    }
+    expect(card).not.toHaveTextContent("$0.00");
+    expect(card).not.toHaveTextContent("0%");
+  });
+
+  it("shows recorded sales and coverage as reported", async () => {
+    render(<MemoryRouter><PilotDashboardPage /></MemoryRouter>);
+
+    const card = (await screen.findByRole("heading", { name: "Today" })).closest(".pilot-dashboard-today") as HTMLElement;
+    expect(within(card).getByText("Total collected").nextElementSibling).toHaveTextContent("$181.80");
+    expect(within(card).getByText("Orders").nextElementSibling).toHaveTextContent("8");
+    expect(within(card).getByText("Cost coverage").nextElementSibling).toHaveTextContent("100%");
+    expect(card).not.toHaveTextContent("No sales recorded");
+  });
+
   it("shows an error with Try again, not zeros or an all-clear, when the first load fails", async () => {
     pilotApiMocks.fetchPilotDashboard.mockReset();
     pilotApiMocks.fetchPilotDashboard.mockRejectedValueOnce(new Error("Dashboard service unavailable."));

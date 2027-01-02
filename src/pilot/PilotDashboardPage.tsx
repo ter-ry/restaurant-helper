@@ -72,6 +72,13 @@ export function PilotDashboardPage() {
   // A Square sync error still shows here unless this location is known to use Clover.
   const posBadge = data?.operationalAttention?.square.syncErrorCount && posStatus !== "clover" ? "Needs review" : POS_BADGES[posStatus];
 
+  // The dashboard payload carries no sales coverage, so an empty day cannot be told apart from one
+  // that has not been imported yet. Never present it as a confirmed $0 (#351).
+  const today = data?.insights?.today;
+  const noSalesRecorded = Boolean(today && !today.totalCollected && !today.orderCount);
+  const foodCost = data?.insights?.estimatedFoodCost;
+  const hasCostCoverage = Boolean(foodCost && (foodCost.estimatedFoodCostPercent != null || foodCost.totalMappedMenuSalesAmount));
+
   const topMetrics = [
     { label: "Inventory value", value: loading ? "—" : formatMoney(data?.summary.inventoryValue), helper: `${formatNumber(data?.summary.inventoryItemCount)} items tracked` },
     { label: "Purchases this week", value: loading ? "—" : formatMoney(data?.summary.weeklyInvoiceSpend), helper: `${formatNumber(data?.summary.weeklyInvoiceCount)} invoices${weekRange ? ` · ${weekRange}` : ""}` },
@@ -88,10 +95,11 @@ export function PilotDashboardPage() {
     {data?.insights ? <Card className="pilot-dashboard-today border-brand-100 bg-brand-50/30 p-4 sm:p-5">
       <div className="section-header mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><h2 className="text-2xl font-bold tracking-tight text-ink">Today</h2><button aria-label="Refresh dashboard" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800" type="button" onClick={refresh}><RefreshCcw className="h-4 w-4" />Refresh</button></div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-5">
-        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Total collected</p><p className="mt-1 text-4xl font-bold tracking-tight text-ink">{formatMoney(data.insights.today.totalCollected)}</p></div>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3"><div><p className="text-xs uppercase tracking-wide text-muted">Orders</p><p className="mt-1 font-bold text-ink">{formatNumber(data.insights.today.orderCount)}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Estimated food cost</p><p className="mt-1 font-bold text-ink">{data.insights.estimatedFoodCost.estimatedFoodCostPercent == null ? "—" : `${data.insights.estimatedFoodCost.estimatedFoodCostPercent.toFixed(1)}%`}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Cost coverage</p><p className="mt-1 font-bold text-ink">{data.insights.estimatedFoodCost.costCoveragePercent.toFixed(0)}%</p></div></div>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">Total collected</p><p className="mt-1 text-4xl font-bold tracking-tight text-ink">{noSalesRecorded ? "—" : formatMoney(data.insights.today.totalCollected)}</p></div>
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3"><div><p className="text-xs uppercase tracking-wide text-muted">Orders</p><p className="mt-1 font-bold text-ink">{noSalesRecorded ? "—" : formatNumber(data.insights.today.orderCount)}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Estimated food cost</p><p className="mt-1 font-bold text-ink">{data.insights.estimatedFoodCost.estimatedFoodCostPercent == null ? "—" : `${data.insights.estimatedFoodCost.estimatedFoodCostPercent.toFixed(1)}%`}</p></div><div><p className="text-xs uppercase tracking-wide text-muted">Cost coverage</p><p className="mt-1 font-bold text-ink">{hasCostCoverage ? `${data.insights.estimatedFoodCost.costCoveragePercent.toFixed(0)}%` : "—"}</p></div></div>
         <Link className="text-sm font-semibold text-brand-700" to="/app/dashboard?view=daily">Open daily report <ArrowUpRight className="inline h-4 w-4" /></Link>
       </div>
+      {noSalesRecorded ? <p className="mt-3 text-sm text-muted">No sales recorded for today yet. This is not a confirmed $0.</p> : null}
     </Card> : null}
 
     <Card className="pilot-dashboard-attention p-4">
