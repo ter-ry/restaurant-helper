@@ -32,6 +32,7 @@ const SchedulePage = lazyNamed(() => import("./pages/SchedulePage"), "SchedulePa
 const PilotLoginPage = lazyNamed(() => import("./pilot/PilotLoginPage"), "PilotLoginPage");
 const PilotDashboardPage = lazyNamed(() => import("./pilot/PilotDashboardPage"), "PilotDashboardPage");
 const PilotDashboardWorkspacePage = lazyNamed(() => import("./pilot/PilotDashboardWorkspacePage"), "PilotDashboardWorkspacePage");
+const PilotReportsRoute = lazyNamed(() => import("./pilot/PilotReportsRoute"), "PilotReportsRoute");
 const PilotInventoryHubPage = lazyNamed(() => import("./pilot/PilotInventoryHubPage"), "PilotInventoryHubPage");
 const PilotReportsPage = lazyNamed(() => import("./pilot/PilotReportsPage"), "PilotReportsPage");
 const PilotPurchasesPage = lazyNamed(() => import("./pilot/PilotPurchasesPage"), "PilotPurchasesPage");
@@ -218,7 +219,7 @@ const pilotAppRoutes = pilotAppEnabled
             children: [
               { index: true, element: <Navigate to="dashboard" replace /> },
               { path: "dashboard", element: <PilotDashboardWorkspacePage /> },
-              { path: "reports", element: <LegacyPilotRedirect view="daily" dashboard /> },
+              { path: "reports", element: <PilotReportsRoute /> },
               { path: "purchases", element: <PilotPurchasesPage /> },
               { path: "inventory", element: <PilotInventoryHubPage /> },
               {
