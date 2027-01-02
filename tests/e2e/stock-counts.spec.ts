@@ -407,3 +407,136 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+// #431: on a desktop the count sheet scrolls inside the workspace, not the page.
+const DESKTOPS = [
+  { width: 1280, height: 720 },
+  { width: 1440, height: 900 },
+  { width: 1920, height: 1080 },
+];
+
+function longWorld(status: Session["status"]): World {
+  const world = newWorld();
+  world.sessions = [{
+    id: 11, status, notes: "", countedBy: "Floor lead", version: 1,
+    lines: Array.from({ length: 30 }, (_, index) => ({ id: 100 + index, inventoryItemId: index + 1, name: `Count item ${index + 1}`, unit: "kg", expected: 10, counted: status === "Completed" ? 9 : null, note: "", moved: false })),
+  }];
+  return world;
+}
+
+const pageOverflow = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector("main.pilot-main")!;
+    return Math.max(main.scrollHeight - main.clientHeight, document.documentElement.scrollHeight - window.innerHeight);
+  });
+
+for (const viewport of DESKTOPS) {
+  test.describe(`Stock Counts workspace at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    for (const status of ["Draft", "Completed"] as const) {
+      test(`a long ${status.toLowerCase()} count keeps its actions on screen and scrolls only the sheet`, async ({ page }) => {
+        await installWorld(page, longWorld(status));
+        await openCounts(page);
+        if (status === "Completed") await page.getByRole("tab", { name: "History" }).click();
+        await expect(page.getByLabel("Counted quantity for Count item 1", { exact: true })).toBeInViewport();
+        expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+        for (const name of ["New count", "Refresh", "Save draft", "Apply count to inventory"]) {
+          await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+        }
+        await expect(page.getByPlaceholder("Optional count note")).toBeInViewport({ ratio: 1 });
+        if (status === "Completed") await expect(page.getByText("This count is finalized and the inventory snapshot is read-only.")).toBeInViewport({ ratio: 1 });
+        // The sheet is the main content: several rows fit even in the shortest desktop window.
+        await expect(page.getByLabel("Counted quantity for Count item 4", { exact: true })).toBeInViewport({ ratio: 1 });
+        const last = page.getByLabel("Counted quantity for Count item 30", { exact: true });
+        await expect(last).not.toBeInViewport();
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport();
+        // Column names stay visible while the sheet is scrolled.
+        await expect(page.getByRole("button", { name: /Expected/ })).toBeInViewport({ ratio: 1 });
+        expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+        await expectNoOverflow(page);
+      });
+    }
+  });
+}
+
+test.describe("Stock Counts workspace at 1280x720 with every warning showing", () => {
+  test.use({ viewport: DESKTOPS[0] });
+
+  test("differences and later movement keep the confirmation and actions on screen", async ({ page }) => {
+    const world = longWorld("Draft");
+    world.sessions[0].lines.forEach((line, index) => {
+      line.counted = 9;
+      line.moved = index === 0;
+    });
+    await installWorld(page, world);
+    await openCounts(page);
+    await expect(page.getByText("Inventory changed after this count began.")).toBeInViewport();
+    // The differences list sits above the footer, not underneath it.
+    const difference = await page.getByText("Count item 1: 10 → 9 kg").boundingBox();
+    const footerTop = await page.getByPlaceholder("Optional count note").boundingBox();
+    expect(difference!.y + difference!.height).toBeLessThanOrEqual(footerTop!.y);
+    const confirm = page.getByLabel(/reviewed the later inventory activity/i);
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Save draft" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Review movements first" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByLabel("Counted quantity for Count item 1", { exact: true })).toBeInViewport({ ratio: 1 });
+    await confirm.check();
+    await expect(page.getByRole("button", { name: "Apply count to inventory" })).toBeEnabled();
+    // The sheet stays usable: the first row can be brought into view and edited above the footer.
+    const first = page.getByLabel("Counted quantity for Count item 1", { exact: true });
+    await first.fill("8");
+    await expect(first).toBeInViewport({ ratio: 1 });
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    await expectNoOverflow(page);
+  });
+});
+
+test.describe("Stock Counts keyboard entry at 1280x720", () => {
+  test.use({ viewport: DESKTOPS[0] });
+
+  // The sticky column names and footer must never sit over the field being typed into.
+  test("a field reached with Tab or Shift+Tab is never covered", async ({ page }) => {
+    const world = longWorld("Draft");
+    world.sessions[0].lines[0].moved = true;
+    await installWorld(page, world);
+    await openCounts(page);
+    await page.getByRole("button", { name: "View details" }).click();
+    const focusedIsUncovered = () =>
+      page.evaluate(() => {
+        const field = document.activeElement!;
+        const box = field.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === field;
+      });
+    await page.getByLabel("Counted quantity for Count item 1", { exact: true }).focus();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let step = 0; step < 16; step += 1) {
+        await page.keyboard.press(key);
+        const label = await page.evaluate(() => document.activeElement?.parentElement?.querySelector("label")?.textContent ?? null);
+        if (label) expect(await focusedIsUncovered(), `${key} to ${label}`).toBe(true);
+      }
+    }
+  });
+});
+
+test.describe("Stock Counts footer focus order", () => {
+  for (const viewport of [{ width: 390, height: 844 }, DESKTOPS[0]]) {
+    test(`Tab goes from the note to the confirmation before the actions at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const world = longWorld("Draft");
+      world.sessions[0].lines.forEach((line) => {
+        line.counted = 9;
+      });
+      world.sessions[0].lines[0].moved = true;
+      await installWorld(page, world);
+      await openCounts(page);
+      await page.getByRole("button", { name: "View details" }).click();
+      await page.getByPlaceholder("Optional count note").focus();
+      await page.keyboard.press("Tab");
+      await expect(page.getByLabel(/reviewed the later inventory activity/i)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeFocused();
+    });
+  }
+});

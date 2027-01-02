@@ -204,6 +204,10 @@ for (const viewport of VIEWPORTS) {
       await page.goto("/app/inventory?view=bulk", { waitUntil: "domcontentloaded" });
 
       await expect(page.getByRole("heading", { name: "Bulk edit items" })).toBeVisible();
+      // The idle status region adds no blank row: one 1rem gap between the intro and the search field.
+      const intro = await page.getByText("Select items, choose what to change").boundingBox();
+      const search = await page.getByText("Search items").boundingBox();
+      expect(search!.y - (intro!.y + intro!.height)).toBeLessThanOrEqual(20);
       await page.getByLabel("Select Whole Milk").check();
       await page.getByLabel("Select Oat Milk").check();
       await expect(page.getByTestId("selected-count")).toHaveText("2 selected");
@@ -389,6 +393,58 @@ for (const viewport of VIEWPORTS) {
       expect(sent).toHaveLength(2);
       expect(sent[1].body.idempotencyKey).toBe(sent[0].body.idempotencyKey);
       await expectNoOverflow(page);
+    });
+  });
+}
+
+// #431: on a desktop the item list and the change form share the screen; the page itself does not scroll.
+for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+  test.describe(`bulk edit workspace at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("a long item list scrolls on its own while the changes, review and apply stay on screen", async ({ page }) => {
+      const world = newWorld();
+      world.items = Array.from({ length: 40 }, (_, index) => ({ id: 100 + index, name: `Bulk item ${index + 1}`, category: "Dairy", stockUnit: "L", currentOnHand: 8, minQuantity: 2, parLevel: 6, supplierId: null, active: true }));
+      await installWorld(page, world);
+      await page.goto("/app/inventory?view=bulk", { waitUntil: "domcontentloaded" });
+      const pageOverflow = () =>
+        page.evaluate(() => {
+          const main = document.querySelector("main.pilot-main")!;
+          return Math.max(main.scrollHeight - main.clientHeight, document.documentElement.scrollHeight - window.innerHeight);
+        });
+      const review = page.getByRole("button", { name: /^Review changes/ });
+      await expect(page.getByLabel("Select Bulk item 1", { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByLabel("Select Bulk item 4", { exact: true })).toBeInViewport({ ratio: 1 });
+      for (const control of [page.getByLabel("Search items"), page.getByLabel("New PAR level"), page.getByLabel("New active state"), review]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+      }
+      expect(await pageOverflow()).toBeLessThanOrEqual(0);
+
+      const last = page.getByLabel("Select Bulk item 40", { exact: true });
+      await expect(last).not.toBeInViewport();
+      await last.check();
+      await expect(last).toBeInViewport();
+      await expect(review).toBeInViewport({ ratio: 1 });
+      await page.getByRole("button", { name: /^Select 40 shown/ }).click();
+      await page.getByLabel("PAR level", { exact: true }).check();
+      await page.getByLabel("New PAR level").fill("9");
+      await review.click();
+      await expect(page.getByRole("heading", { name: "Review: 40 will change" })).toBeInViewport();
+      const apply = page.getByRole("button", { name: "Apply to 40 items" });
+      await expect(apply).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Back to edit" })).toBeInViewport({ ratio: 1 });
+      expect(await pageOverflow()).toBeLessThanOrEqual(0);
+
+      world.refuseNext = { status: 409, message: "Stale.", errors: {} };
+      await apply.click();
+      await expect(page.getByRole("button", { name: "Refresh list" })).toBeInViewport({ ratio: 1 });
+      await expect(review).toBeInViewport({ ratio: 1 });
+      expect(await pageOverflow()).toBeLessThanOrEqual(0);
+
+      await review.click();
+      await page.getByRole("button", { name: "Apply to 40 items" }).click();
+      await expect(page.getByText("Updated 40 items.")).toBeInViewport({ ratio: 1 });
+      expect(await pageOverflow()).toBeLessThanOrEqual(0);
     });
   });
 }

@@ -427,7 +427,7 @@ export function PilotStockCountsPage() {
 
   return (
     <div className="workspace-page pilot-stock-counts-page">
-      <Card className="surface-panel workspace-card p-3">
+      <Card className="surface-panel workspace-card count-header p-3">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-3xl">
             <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">Stock Counts</h1>
@@ -525,8 +525,8 @@ export function PilotStockCountsPage() {
           </div>
       </Modal> : null}
 
-      <div className="flex flex-col gap-4">
-        <Card className="workspace-card p-3">
+      <div className="count-body flex flex-col gap-4">
+        <Card className="workspace-card count-sessions p-3">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wide text-muted">{workflowTab === "history" ? "Completed history" : "Active drafts"}</span>
             <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1">
@@ -547,14 +547,15 @@ export function PilotStockCountsPage() {
           </div>
         </Card>
 
-        <Card className={`workspace-card w-full p-4 ${countWorkspaceOpen && draft ? "hidden" : ""}`}>
+        <Card className={`workspace-card count-detail w-full p-4 ${countWorkspaceOpen && draft ? "hidden" : ""}`}>
+          <div className="count-detail-head">
           <SectionHeader
             title={draft?.id ? `${isCompleted ? "Completed count" : "Edit count"} #${draft.id}` : workflowTab === "history" ? "Completed count" : "Start a count"}
             description={draft?.status === "Completed" ? "This count is finalized, locked, and kept as a read-only inventory snapshot." : "Fill in the counted quantities before finalizing."}
           />
 
           {draft ? (
-            <div className={`mb-3 flex flex-wrap items-center gap-2 border-b pb-3 ${isCompleted ? "border-emerald-200" : "border-brand-100"}`}>
+            <div className={`count-status mb-3 flex flex-wrap items-center gap-2 border-b pb-3 ${isCompleted ? "border-emerald-200" : "border-brand-100"}`}>
                 <Badge tone={statusTone(draft.status)}>{draft.status}</Badge>
                 <Badge tone="neutral">{isCompleted ? "Completed count" : "Draft count"}</Badge>
                 <span className="text-xs text-muted">{draft.countedBy || "Unassigned"} · {draft.countedLineCount}/{draft.itemCount} counted · {draft.uncountedLineCount} uncounted · {draft.varianceTotal >= 0 ? "+" : ""}{formatNumber(draft.varianceTotal)} variance</span>
@@ -562,16 +563,19 @@ export function PilotStockCountsPage() {
           ) : null}
 
           {draft ? (
-            <>
-              <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+              <div className="count-counted-by mb-3 flex flex-wrap items-center gap-3 text-sm">
                 <label className="block">
                   <span className="mr-2 text-xs font-semibold text-muted">Counted by</span>
                   <input className="input inline-block w-40" value={draft.countedBy} onChange={(event) => setDraft((current) => (current ? { ...current, countedBy: event.target.value } : current))} disabled={draft.status === "Completed"} />
                 </label>
               </div>
+          ) : null}
+          </div>
 
+          {draft ? (
+            <>
               {draft.hasMovementSinceStart ? (
-                <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <div className="count-movement mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold">Inventory changed after this count began.</p>
@@ -603,7 +607,8 @@ export function PilotStockCountsPage() {
                 </div>
               ) : null}
 
-              <div className="mt-3">
+              <div className="count-sheet mt-3">
+                <div className="count-sheet-tools">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div><p className="text-sm font-semibold text-ink">Count sheet</p><p className="text-xs text-muted">Counted {draft.countedLineCount} / {draft.itemCount}</p></div>
                   <label className="flex items-center gap-2 text-xs text-muted">
@@ -614,7 +619,8 @@ export function PilotStockCountsPage() {
                 <div className="mt-2 flex flex-wrap gap-2" aria-label="Count line filters">
                   {([['all', 'All'], ['uncounted', 'Uncounted'], ['counted', 'Counted'], ['changed', 'Changed']] as const).map(([value, label]) => <Button key={value} type="button" variant={lineFilter === value ? "primary" : "secondary"} onClick={() => setLineFilter(value)}>{label}</Button>)}
                 </div>
-                <div className="mt-2 workspace-table-wrap overflow-x-auto">
+                </div>
+                <div className="count-sheet-wrap mt-2 workspace-table-wrap overflow-x-auto">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-muted"><tr>{([['Item','item'],['Expected','expected'],['Counted','counted'],['Variance','variance']] as const).map(([label,key]) => { const active = lineSort?.key === key; return <th key={key} className="px-3 py-2" aria-sort={active ? (lineSort?.direction === "asc" ? "ascending" : "descending") : "none"}><button type="button" className="inline-flex items-center gap-1" onClick={() => setLineSort((current) => current?.key !== key ? { key, direction: "asc" } : current.direction === "asc" ? { key, direction: "desc" } : null)}>{label}<span aria-hidden="true">{active ? (lineSort?.direction === "asc" ? "▲" : "▼") : "↕"}</span></button></th>})}<th className="px-3 py-2">Variance note</th></tr></thead>
                     <tbody className="divide-y divide-line">
@@ -634,12 +640,21 @@ export function PilotStockCountsPage() {
                 <p className="mt-1 text-xs text-muted">{filteredLines.length} of {draft.lines.length} lines shown</p>
               </div>
 
+              {!isCompleted && draft.uncountedLineCount === 0 && changedLines.length ? <div className="count-differences mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3"><p className="font-semibold text-amber-900">Review differences before applying</p><div className="count-differences-list mt-2 space-y-1 text-sm text-amber-900">{changedLines.slice(0, 5).map((line) => <p key={line.id}>{line.itemNameSnapshot}: {formatNumber(line.expectedQuantity)} → {formatNumber(line.countedQuantity ?? 0)} {line.stockUnitSnapshot}</p>)}</div></div> : null}
+
+              <div className="count-footer">
               <label className="mt-3 flex items-center gap-2 text-sm">
                 <span className="text-xs font-semibold text-muted">Notes</span>
                 <input className="input h-9 min-w-0 flex-1" placeholder="Optional count note" value={draft.notes} onChange={(event) => setDraft((current) => (current ? { ...current, notes: event.target.value } : current))} disabled={draft.status === "Completed"} />
               </label>
 
-              {!isCompleted && draft.uncountedLineCount === 0 && changedLines.length ? <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3"><p className="font-semibold text-amber-900">Review differences before applying</p><div className="mt-2 space-y-1 text-sm text-amber-900">{changedLines.slice(0, 5).map((line) => <p key={line.id}>{line.itemNameSnapshot}: {formatNumber(line.expectedQuantity)} → {formatNumber(line.countedQuantity ?? 0)} {line.stockUnitSnapshot}</p>)}</div></div> : null}
+              {/* Concurrency review remains adjacent to the actions without competing with the count sheet. */}
+              {draft.hasMovementSinceStart ? (
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <input checked={confirmConcurrency} disabled={draft.status === "Completed"} type="checkbox" onChange={(event) => setConfirmConcurrency(event.target.checked)} />
+                  I reviewed the later inventory activity and want to reconcile this count against the current ledger.
+                </label>
+              ) : null}
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-xs text-muted">Counted quantities become inventory adjustments only when applied.</p>
@@ -653,20 +668,13 @@ export function PilotStockCountsPage() {
                 </div>
               </div>
 
-              {/* Concurrency review remains adjacent to the actions without competing with the count sheet. */}
-              {draft.hasMovementSinceStart ? (
-                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
-                  <input checked={confirmConcurrency} disabled={draft.status === "Completed"} type="checkbox" onChange={(event) => setConfirmConcurrency(event.target.checked)} />
-                  I reviewed the later inventory activity and want to reconcile this count against the current ledger.
-                </label>
-              ) : null}
-
               {draft.status === "Completed" ? (
-                <div className="mt-3 rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-2 text-white shadow-soft">
+                <div className="count-applied mt-3 rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-2 text-white shadow-soft">
                   <p className="text-sm font-semibold">Count applied</p>
                   <p className="mt-1 text-sm text-emerald-50">This count is finalized and the inventory snapshot is read-only.</p>
                 </div>
               ) : null}
+              </div>
 
             </>
           ) : (
