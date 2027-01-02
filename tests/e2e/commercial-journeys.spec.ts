@@ -3263,8 +3263,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
     await page.goto("/app/dashboard?view=daily", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("$42.18")).toBeVisible();
     await expect(page.getByTestId("sales-unavailable")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-    await expect(page.getByText("Sales trend")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Daily summary" })).toBeVisible();
+    await expect(page.getByText("Received purchases")).toBeVisible();
+    await expect(page.getByText("Sales trend")).toHaveCount(0);
     await expect(page.getByText("$0.00")).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBeLessThanOrEqual(0);
   });
