@@ -72,6 +72,10 @@ def _cash_reconciliation(sales: CloverDaySales) -> dict[str, Any]:
             f"Cash reconciliation unavailable: {len(review_orders)} Clover order(s) for this day need review, "
             "so the cash taken cannot be verified."
         )
+    elif not sales.order_count:
+        # Nothing stored (or only unpaid / cancelled non-cash orders) is not evidence of $0 taken.
+        expected_cents = None
+        reason = "Cash reconciliation unavailable: No paid Clover orders are stored for this business date, so expected cash cannot be confirmed."
     elif expected_cents is None:
         reason = "Cash reconciliation unavailable: Clover did not report the payment type for every paid order."
     cash: dict[str, Any] = {

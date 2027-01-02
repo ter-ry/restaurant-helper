@@ -346,6 +346,28 @@ def test_a_day_with_no_stored_orders_is_flagged_rather_than_shown_as_a_confident
     assert body["snapshot"]["healthStatus"] == "Ready with warnings"
 
 
+@pytest.mark.parametrize("stored", ["nothing", "cancelled_card_only"])
+def test_a_day_with_no_paid_orders_has_no_confirmed_expected_cash_or_over_short(app, client, cafe, stored):
+    org, location, connection = cafe
+    if stored == "cancelled_card_only":
+        _order(org, location, connection, [_pay(500, 0, 0, CARD)], status="cancelled")
+        db.session.commit()
+    session_id = _open(client, location.id)["session"]["id"]
+    body = _patch(client, f"/api/pilot/daily-close/{session_id}", {"reconciliation": {"countedCash": 50}}).get_json()
+    cash = body["snapshot"]["cashReconciliation"]
+    assert (cash["status"], cash["expectedCash"], cash["cashPayments"], cash["countedCash"]) == ("unavailable", None, None, 50.0)
+    assert (cash["overShort"], cash["varianceStatus"]) == (None, "unavailable")
+    assert "No paid Clover orders are stored" in cash["varianceUnavailableReason"]
+
+    # Finalizing is unchanged by this: the close completes and freezes the unavailable cash, not a $50 overage.
+    final = _post(client, f"/api/pilot/daily-close/{session_id}/finalize")
+    assert final.status_code == 200, final.get_data(as_text=True)
+    assert final.get_json()["session"]["status"] == "COMPLETED"
+    frozen = _get(client, location.id).get_json()["snapshot"]
+    assert (frozen["cashReconciliation"]["expectedCash"], frozen["cashReconciliation"]["overShort"]) == (None, None)
+    assert "cash_variance" not in {a["type"] for a in frozen["attentionItems"]}
+
+
 def test_finalize_does_not_carry_stale_draft_cash_for_clover(app, client, cafe):
     org, location, connection = cafe
     order = _order(org, location, connection, [_pay(1130, 130, 0, CASH)])
