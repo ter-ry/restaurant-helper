@@ -647,7 +647,10 @@ def test_dashboard_close_status_read_by_the_owner_csv_export_tracks_the_close(ap
     _, location_id, _ = _setup(app, client, monkeypatch)
     # Finalizing requires verified sales (#315 Milestone D); this test is about the dashboard status literals.
     monkeypatch.setattr("backend.daily_close._order_import_covers_day", lambda *a, **k: True)
-    today = _dt.now(_tz.utc).date().isoformat()  # the dashboard compares against today's (UTC) date
+    # The dashboard compares against the location's business date. Pin an instant where UTC (Nov 23) and Toronto (Nov 22)
+    # disagree, so the result does not depend on when the suite runs.
+    monkeypatch.setattr("backend.pilot_api._now", lambda: _dt(2026, 11, 23, 2, 0, tzinfo=_tz.utc))
+    today = "2026-11-22"
 
     def close_status():
         response = client.get("/api/pilot/dashboard")
