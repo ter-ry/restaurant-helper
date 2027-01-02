@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PilotStockCountsPage } from "../../src/pilot/PilotStockCountsPage";
@@ -240,6 +240,8 @@ describe("PilotStockCountsPage", () => {
     expect(await screen.findByText("Inventory changed after this count began.")).toBeVisible();
     expect(screen.getByText("1 item has later inventory activity. Review it before applying this count.")).toBeVisible();
     expect(screen.getByRole("button", { name: "View details" })).toBeVisible();
+    // Selecting the first session closes this panel in a follow-up effect; let it run so it cannot undo the click.
+    await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "View details" }));
     expect(screen.getAllByText("2 later movements").length).toBeGreaterThan(0);
     await screen.findByRole("button", { name: "Hide details" });
