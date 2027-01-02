@@ -197,6 +197,22 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
     });
 
+    test("usage report is a labelled link into Inventory, not a POS tab, and Back returns to POS", async ({ page }) => {
+      const world = newWorld({ squareConnected: true, squareMappedLocations: [7] });
+      await install(page, world);
+      await page.goto("/app/pos/square", { waitUntil: "domcontentloaded" });
+      const link = page.getByRole("link", { name: "View usage & variance in Inventory" });
+      await expect(link).toBeVisible();
+      await expect(page.getByRole("link", { name: "Integration", exact: true })).toHaveCount(0);
+      await expectNoOverflow(page);
+      await link.click();
+      await expect(page).toHaveURL(/\/app\/inventory\?view=usage$/);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/app\/pos\/square$/);
+      await expect(page.getByRole("heading", { name: "Location mapping" })).toBeVisible();
+      expect(world.mutations).toEqual([]);
+    });
+
     test("legacy /app/square keeps working and the sidebar entry is POS", async ({ page }) => {
       const world = newWorld({ squareConnected: true, squareMappedLocations: [7] });
       await install(page, world);
