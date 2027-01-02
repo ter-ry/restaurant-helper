@@ -550,11 +550,11 @@ export function PilotReorderPlanPage() {
   const availableItems = inventoryItems.filter((item) => !draft?.lines.some((line) => line.inventoryItemId === item.id) && `${item.name} ${item.category} ${item.preferredSupplierName} ${item.stockUnit}`.toLowerCase().includes(inventorySearch.toLowerCase()));
 
   return (
-    <div className="workspace-page">
-      <Card className="surface-panel workspace-card">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <div className="workspace-page pilot-reorder-page">
+      <Card className="surface-panel workspace-card reorder-header">
+        <div className="reorder-title flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-3xl">
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-brand-700">Reorder</p>
+            <p className="reorder-eyebrow text-xs font-bold uppercase tracking-[0.24em] text-brand-700">Reorder</p>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-ink sm:text-3xl">What to buy</h1>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -577,7 +577,7 @@ export function PilotReorderPlanPage() {
         {error && !draft ? <div role="alert" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span>{error}</span><Button variant="secondary" type="button" onClick={() => void load()} disabled={loading}>Retry</Button></div> : null}
         {message && !draft ? <div aria-live="polite" className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</div> : null}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <div className="reorder-metrics mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           {[
             { label: "Needs reorder", value: hasLoaded ? formatNumber(currentSuggestions.length) : "—", helper: hasLoaded ? `${formatNumber(currentUrgentCount)} urgent (at/below minimum) + ${formatNumber(currentSuggestions.length - currentUrgentCount)} running low (below PAR)` : "Loading" },
             { label: "Cost unavailable", value: hasLoaded ? formatNumber(currentUnknownPriceCount) : "—", helper: "estimate unavailable" },
@@ -591,7 +591,7 @@ export function PilotReorderPlanPage() {
             </div>
           ))}
         </div>
-        <div className="mt-6">
+        <div className="reorder-tabs mt-6">
           <WorkspaceTabs
             tabs={[
               { id: "live", label: "Live planning", badge: livePlans.length },
@@ -603,9 +603,9 @@ export function PilotReorderPlanPage() {
         </div>
       </Card>
 
-      <div className="flex flex-col gap-4">
+      <div className="reorder-body flex flex-col gap-4">
       {workflowTab === "history" ? (
-        <Card className="workspace-card">
+        <Card className="workspace-card reorder-history">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <SectionHeader title="Completed plans" description="Each completed plan appears once. Open one to review its saved snapshot." />
             <label className="flex min-w-[14rem] items-center gap-2 rounded-2xl border border-line bg-white px-3 py-2">
@@ -665,8 +665,8 @@ export function PilotReorderPlanPage() {
 
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.18fr_0.82fr]">
-          <Card className="p-6">
+        <div className="reorder-live grid grid-cols-1 gap-6 xl:grid-cols-[1.18fr_0.82fr]">
+          <Card className="reorder-needs p-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <SectionHeader title="Needs reorder" />
               <label className="w-full max-w-xs">
@@ -674,7 +674,7 @@ export function PilotReorderPlanPage() {
                 <input aria-label="Search reorder recommendations" className="input w-full" placeholder="Search items or suppliers" value={suggestionSearch} onChange={(event) => setSuggestionSearch(event.target.value)} />
               </label>
             </div>
-            <div className="workspace-table-wrap max-h-[26rem] overflow-y-auto">
+            <div className="reorder-suggestions workspace-table-wrap max-h-[26rem] overflow-y-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase tracking-wide text-muted">
                   <tr>
@@ -707,7 +707,7 @@ export function PilotReorderPlanPage() {
               {!currentSuggestions.length ? <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">Reorder suggestions appear once items drop below PAR or minimum.</p> : !sortedSuggestions.length ? <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-sm text-muted">No reorder recommendations match this search.</p> : null}
             </div>
 
-            <div className="mt-6">
+            <div className="reorder-groups mt-6">
               <SectionHeader title="By supplier" description="All current recommendations" />
               <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
                 {currentGroups.map((group) => (
@@ -735,7 +735,7 @@ export function PilotReorderPlanPage() {
             </div>
           </Card>
 
-          <Card className="workspace-card">
+          <Card className="workspace-card reorder-plans">
             <SectionHeader title="Saved plans" />
             <div className="max-h-[34rem] space-y-2 overflow-y-auto pr-1">
               {visiblePlans.map((plan) => (
